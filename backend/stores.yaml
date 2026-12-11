@@ -66,3 +66,17 @@ stores:
     name: Reserved
     website: https://www.reserved.com
     use_real: false
+
+  - slug: massimodutti
+    name: Massimo Dutti
+    website: https://www.massimodutti.com
+    use_real: false
+    real:
+      type: itxrest
+      host: https://www.massimodutti.com
+      store_id: 0
+      catalog_id: 0
+      language_id: -1
+      product_url_prefix: https://www.massimodutti.com/al/
+      gender: women
+      category_ids: [0000000]

@@ -1,9 +1,11 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../prefs.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'compare_screen.dart';
@@ -107,6 +109,20 @@ class _ProductScreenState extends State<ProductScreen> {
                 onPressed: () => Navigator.pop(context),
               ),
             ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: IconButton.filled(
+                  style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: K.ink),
+                  tooltip: 'Shpërndaje',
+                  icon: const Icon(Icons.ios_share, size: 18),
+                  onPressed: () => Share.share(
+                    '${p.store.name} · ${p.name} — ${eur(p.price)}'
+                    '${d.verdict.kind == DealKind.fake ? ' (kujdes: zbritje e rreme sipas Kursim)' : ''}\n${p.url}',
+                  ),
+                ),
+              ),
+            ],
             flexibleSpace: FlexibleSpaceBar(background: ProductImage(url: p.imageUrl)),
           ),
           SliverPadding(
@@ -367,7 +383,7 @@ class _WatchSheet extends StatefulWidget {
 
 class _WatchSheetState extends State<_WatchSheet> {
   late double _target;
-  String? _size;
+  String? _size = Prefs.instance.mySize;
 
   @override
   void initState() {
@@ -397,7 +413,7 @@ class _WatchSheetState extends State<_WatchSheet> {
           const Text('Masa ime (opsionale)', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, children: [
-            for (final s in const ['XS', 'S', 'M', 'L', 'XL'])
+            for (final s in const ['XS', 'S', 'M', 'L', 'XL', 'XXL'])
               ChoiceChip(
                 label: Text(s),
                 selected: _size == s,

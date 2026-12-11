@@ -14,6 +14,17 @@ class Store {
       Store(slug: j['slug'], name: j['name'], website: j['website'] ?? '');
 }
 
+class ProductCategory {
+  final String slug;
+  final String label;
+  final int count;
+
+  ProductCategory.fromJson(Map<String, dynamic> j)
+      : slug = j['slug'],
+        label = j['label'],
+        count = j['count'];
+}
+
 /// real | fake | lowest | none | new
 enum DealKind { real, fake, lowest, none, fresh }
 
@@ -142,13 +153,13 @@ class PricePoint {
         originalPrice = _d(j['original_price']);
 }
 
-class Summary {
+class DealSummary {
   final int products;
   final int withDiscount;
   final int real;
   final int fake;
 
-  Summary.fromJson(Map<String, dynamic> j)
+  DealSummary.fromJson(Map<String, dynamic> j)
       : products = j['products'],
         withDiscount = j['with_discount'],
         real = j['real'],

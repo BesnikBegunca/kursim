@@ -87,7 +87,7 @@ def test_end_to_end():
     c = TestClient(app)
 
     s = c.get("/summary").json()
-    assert s["products"] == 12 and s["fake"] >= 1 and s["real"] >= 2
+    assert s["products"] == 14 and s["fake"] >= 1 and s["real"] >= 2
 
     feed = c.get("/products", headers=H).json()
     assert feed and feed[-1]["deal_kind"] == "fake"  # fakes sink to the bottom
@@ -123,6 +123,11 @@ def test_end_to_end():
     kinds = {a["kind"] for a in alerts}
     assert "target" in kinds, alerts
     assert c.get("/watches", headers=H).json()[0]["reached"] is True
+
+    cats = c.get("/categories").json()
+    assert any(x["slug"] == "jacket" and x["label"] == "Xhaketa" for x in cats)
+    two = c.get("/products?stores=zara,mango&deal=any").json()
+    assert two and {p["store"]["slug"] for p in two} <= {"zara", "mango"}
 
     st = c.put("/device/settings", json={"notify_any_drop": False, "notify_size_back": True,
                                          "only_real": True}, headers=H)

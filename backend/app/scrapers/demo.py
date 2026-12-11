@@ -24,12 +24,14 @@ CATALOG = [
     ("stradivarius", "s1", "Knit sweater", "knit", "Ecru", "50% acrylic 50% polyester", 22.99, "real"),
     ("mango", "m2", "Knitted sweater", "knit", "Ecru", "100% cotton", 35.99, "fake"),
     ("bershka", "b3", "Platform sneakers", "shoes", "White", None, 35.99, "real"),
+    ("massimodutti", "md1", "Linen shirt", "shirt", "White", "100% linen", 49.95, "flat"),
+    ("zara", "z3", "Linen blend shirt", "shirt", "White", "55% linen 45% cotton", 29.95, "real"),
 ]
 
 STORE_URL = {
     "zara": "https://www.zara.com", "pullandbear": "https://www.pullandbear.com",
     "bershka": "https://www.bershka.com", "stradivarius": "https://www.stradivarius.com",
-    "mango": "https://shop.mango.com", "lcwaikiki": "https://www.lcw.com", "reserved": "https://www.reserved.com",
+    "mango": "https://shop.mango.com", "massimodutti": "https://www.massimodutti.com", "lcwaikiki": "https://www.lcw.com", "reserved": "https://www.reserved.com",
 }
 
 

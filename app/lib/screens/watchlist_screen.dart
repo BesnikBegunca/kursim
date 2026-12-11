@@ -9,8 +9,10 @@ import 'product_screen.dart';
 class WatchlistScreen extends StatefulWidget {
   final bool startOnAlerts;
   final VoidCallback onAlertsSeen;
+  final int refreshToken; // changes every time the tab is opened
 
-  const WatchlistScreen({super.key, this.startOnAlerts = false, required this.onAlertsSeen});
+  const WatchlistScreen(
+      {super.key, this.startOnAlerts = false, required this.onAlertsSeen, this.refreshToken = 0});
 
   @override
   State<WatchlistScreen> createState() => _WatchlistScreenState();
@@ -34,7 +36,12 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
   @override
   void didUpdateWidget(WatchlistScreen old) {
     super.didUpdateWidget(old);
-    if (widget.startOnAlerts && !old.startOnAlerts) _showAlerts();
+    if (widget.startOnAlerts && !old.startOnAlerts) _alertsTab = true;
+    if (widget.refreshToken != old.refreshToken) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _load();
+      });
+    }
   }
 
   Future<void> _load() async {

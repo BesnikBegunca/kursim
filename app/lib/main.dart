@@ -1,14 +1,24 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api.dart';
+import 'prefs.dart';
 import 'screens/compare_screen.dart';
 import 'screens/home_screen.dart';
+import 'screens/onboarding_screen.dart';
+import 'screens/profile_screen.dart';
 import 'screens/watchlist_screen.dart';
 import 'theme.dart';
 
-void main() => runApp(const KursimApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await Prefs.instance.load();
+  runApp(const KursimApp());
+}
 
 class KursimApp extends StatelessWidget {
   const KursimApp({super.key});
@@ -18,8 +28,36 @@ class KursimApp extends StatelessWidget {
         title: 'Kursim',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
-        home: const Shell(),
+        locale: const Locale('sq'),
+        supportedLocales: const [Locale('sq'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: const Root(),
       );
+}
+
+/// Shows the onboarding once, then the app.
+class Root extends StatefulWidget {
+  const Root({super.key});
+
+  @override
+  State<Root> createState() => _RootState();
+}
+
+class _RootState extends State<Root> {
+  @override
+  Widget build(BuildContext context) {
+    if (!Prefs.instance.onboarded) {
+      return OnboardingScreen(onDone: () async {
+        await Prefs.instance.setOnboarded();
+        if (mounted) setState(() {});
+      });
+    }
+    return const Shell();
+  }
 }
 
 class Shell extends StatefulWidget {
@@ -33,6 +71,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _tab = 0;
   int _unread = 0;
   bool _openAlerts = false;
+  int _watchRefresh = 0;
   Timer? _poll;
 
   @override
@@ -41,7 +80,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     Api.instance.registerDevice().ignore();
     _checkAlerts();
-    // Without push set up, poll for new alerts while the app is open.
+    // Until push notifications are set up, check for new alerts while the app is open.
     _poll = Timer.periodic(const Duration(minutes: 5), (_) => _checkAlerts());
   }
 
@@ -61,7 +100,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     try {
       final alerts = await Api.instance.alerts();
       if (mounted) setState(() => _unread = alerts.where((a) => !a.read).length);
-    } catch (_) {/* offline: ignore */}
+    } catch (_) {
+      // offline: try again later
+    }
   }
 
   @override
@@ -75,16 +116,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             onOpenAlerts: () => setState(() {
               _tab = 2;
               _openAlerts = true;
+              _watchRefresh++;
             }),
           ),
           const CompareHub(),
           WatchlistScreen(
+            refreshToken: _watchRefresh,
             startOnAlerts: _openAlerts,
             onAlertsSeen: () => setState(() {
               _unread = 0;
               _openAlerts = false;
             }),
           ),
+          const ProfileScreen(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -92,6 +136,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         onDestinationSelected: (i) => setState(() {
           _tab = i;
           _openAlerts = false;
+          if (i == 2) _watchRefresh++;
         }),
         destinations: [
           const NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Kreu'),
@@ -105,6 +150,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             selectedIcon: const Icon(Icons.visibility),
             label: 'Monitoro',
           ),
+          const NavigationDestination(
+              icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profili'),
         ],
       ),
     );

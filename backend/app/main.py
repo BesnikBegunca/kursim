@@ -109,6 +109,22 @@ def stores(session: DB):
     return session.scalars(select(Store).where(Store.enabled).order_by(Store.name)).all()
 
 
+CATEGORY_LABELS = {
+    "jacket": "Xhaketa", "coat": "Pallto", "jeans": "Xhinse", "pants": "Pantallona", "knit": "Triko",
+    "shirt": "Këmisha", "tee": "Bluza", "dress": "Fustane", "skirt": "Funde", "shoes": "Këpucë",
+    "bag": "Çanta",
+}
+
+
+@app.get("/categories", response_model=list[schemas.CategoryOut])
+def categories(session: DB):
+    rows = session.execute(
+        select(Product.category, func.count()).where(Product.active, Product.category.is_not(None))
+        .group_by(Product.category).order_by(func.count().desc())
+    ).all()
+    return [schemas.CategoryOut(slug=c, label=CATEGORY_LABELS.get(c, c.title()), count=n) for c, n in rows]
+
+
 @app.get("/summary", response_model=schemas.Summary)
 def summary(session: DB):
     active = select(func.count()).select_from(Product).where(Product.active)
@@ -126,6 +142,7 @@ def products(
     session: DB, did: DeviceId,
     q: str | None = None,
     store: str | None = None,
+    stores: str | None = None,          # comma list, e.g. "zara,mango" (the user's favourite stores)
     category: str | None = None,
     deal: Literal["any", "discounted", "real", "fake", "lowest"] = "discounted",
     sort: Literal["best", "price", "discount", "newest"] = "best",
@@ -138,6 +155,8 @@ def products(
             stmt = stmt.where(Product.name.ilike(f"%{word}%"))
     if store:
         stmt = stmt.where(Store.slug == store)
+    elif stores:
+        stmt = stmt.where(Store.slug.in_([x for x in stores.split(",") if x]))
     if category:
         stmt = stmt.where(Product.category == category)
     if deal == "discounted":

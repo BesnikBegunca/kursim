@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class K {
   static const bg = Color(0xFFF6F6F3);
@@ -19,16 +18,17 @@ class K {
 String eur(double v) => '€${v.toStringAsFixed(2)}';
 
 TextStyle display(double size, {Color color = K.ink, FontWeight w = FontWeight.w700}) =>
-    GoogleFonts.spaceGrotesk(fontSize: size, fontWeight: w, color: color, height: 1.2);
+    TextStyle(fontFamily: 'InterDisplay', fontSize: size, fontWeight: w, color: color, height: 1.2, letterSpacing: -0.3);
 
 ThemeData buildTheme() {
   final base = ThemeData(
     useMaterial3: true,
+    fontFamily: 'Inter',
     colorScheme: ColorScheme.fromSeed(seedColor: K.blue, surface: K.bg, primary: K.blue),
     scaffoldBackgroundColor: K.bg,
   );
   return base.copyWith(
-    textTheme: GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: K.ink, displayColor: K.ink),
+    textTheme: base.textTheme.apply(bodyColor: K.ink, displayColor: K.ink),
     appBarTheme: const AppBarTheme(backgroundColor: K.bg, elevation: 0, scrolledUnderElevation: 0),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: Colors.white,

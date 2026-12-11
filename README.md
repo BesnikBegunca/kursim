@@ -10,8 +10,9 @@ Stradivarius, Mango, LC Waikiki, Reserved etj., ruan historikun e çmimeve dhe t
 Asgjë nuk blihet në aplikacion: butoni "Hap në …" të çon te dyqani.
 
 ```
-backend/   FastAPI + SQLAlchemy + scraper-at + teste
-app/       Flutter (lib/ + pubspec.yaml)
+backend/            FastAPI + SQLAlchemy + scraper-at + teste (Dockerfile, railway.json)
+app/                Flutter: lib/, assets/ (ikona, splash, fonte), tool/setup_platforms.sh, test/
+.github/workflows/  ci.yml · ios-testflight.yml · android-apk.yml
 ```
 
 ## 1. Backend lokalisht
@@ -28,27 +29,40 @@ Dokumentimi i API-së: http://localhost:8000/docs  ·  Testet: `pip install pyte
 
 ## 2. Aplikacioni Flutter
 
-Platformat (android/ios) nuk janë në repo; krijoji një herë:
+Dosjet `ios/` dhe `android/` krijohen nga skripti (një herë, ose sa herë të duash):
 
 ```bash
 cd app
-flutter create --org com.besnikbegunca --project-name kursim --platforms android,ios .
-flutter pub get
-flutter run                                   # emulator Android -> http://10.0.2.2:8000
-flutter run --dart-define=API_URL=https://<app>.up.railway.app   # me serverin në Railway
+bash tool/setup_platforms.sh      # flutter create + bundle ID, emri, ikona, splash, leje
+flutter run                        # emulator Android -> http://10.0.2.2:8000
+flutter run --dart-define=API_URL=https://<app>.up.railway.app
 ```
 
-Për Android shto në `android/app/src/main/AndroidManifest.xml`:
+- Bundle ID / applicationId: **com.besnikbegunca.kursim** · emri në telefon: **Kursim** · vetëm iPhone, vetëm portrait.
+- Ekrane: Prezantimi (herën e parë) · Kreu (dyqanet, kategoritë, renditja, "Vetëm reale") · Produkti (historiku,
+  vendimi, më lirë diku tjetër, Monitoro, Shpërndaje, Hap në dyqan) · Krahaso · Monitoro (objektivat, njoftimet,
+  cilësimet) · Profili (masa ime, dyqanet e mia, si funksionon, privatësia).
+- Opsionale: `--dart-define=SUPPORT_EMAIL=ti@email.com` shfaq butonin "Na shkruaj" te Profili.
 
-```xml
-<uses-permission android:name="android.permission.INTERNET"/>
-<!-- vetëm për testim me http:// lokal, brenda <application ...> -->
-android:usesCleartextTraffic="true"
-<!-- për "Hap në Zara" (url_launcher), brenda <manifest> -->
-<queries><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent></queries>
-```
+## 2b. iOS → TestFlight (pa Mac, me GitHub Actions)
 
-Në telefon fizik përdor IP-në e kompjuterit: `--dart-define=API_URL=http://192.168.x.x:8000`.
+Një herë:
+
+1. developer.apple.com → Certificates, IDs & Profiles → Identifiers → **+** → App IDs → `com.besnikbegunca.kursim`.
+2. App Store Connect → Apps → **+ New App** → iOS, emri "Kursim" (ose "Kursim: Zbritje reale"), bundle ID i mësipërm, SKU `kursim`.
+3. App Store Connect → Users and Access → Integrations → **App Store Connect API** → Generate key me rol **Admin**.
+   Shkarko `AuthKey_XXXX.p8` (shkarkohet vetëm një herë).
+4. GitHub → repo → Settings → Secrets and variables → Actions:
+   - Secrets: `APPSTORE_ISSUER_ID`, `APPSTORE_KEY_ID`, `APPSTORE_PRIVATE_KEY` (gjithë teksti i .p8), `APPLE_TEAM_ID`
+   - Variables: `API_URL` = adresa https e backend-it në Railway
+
+Çdo build: GitHub → Actions → **iOS → TestFlight** → Run workflow (ose `git tag v1.0.1 && git push --tags`).
+Pas ~10–20 min build-i del te App Store Connect → TestFlight. Testuesit e brendshëm e marrin menjëherë;
+për testues të jashtëm (link publik) Apple bën një kontroll të shkurtër (Beta App Review) herën e parë.
+
+Nënshkrimi bëhet automatikisht me çelësin API (certifikata dhe profili krijohen nga Xcode), prandaj s'ka nevojë për .p12.
+
+Android: Actions → **Android APK** → shkarko APK-në nga "Artifacts".
 
 ## 3. Lidhja me dyqanet e vërteta
 

@@ -66,6 +66,12 @@ class CompareOut(BaseModel):
     alternatives: list[Alternative]
 
 
+class CategoryOut(BaseModel):
+    slug: str
+    label: str
+    count: int
+
+
 class Summary(BaseModel):
     products: int
     with_discount: int

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../prefs.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'product_screen.dart';
@@ -16,18 +17,30 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+const _sorts = <(String, String)>[
+  ('best', 'Më të mirat'),
+  ('discount', 'Zbritja më e madhe'),
+  ('price', 'Çmimi më i ulët'),
+  ('newest', 'Më të rejat'),
+];
+
 class _HomeScreenState extends State<HomeScreen> {
   final _api = Api.instance;
+  final _prefs = Prefs.instance;
   final _search = TextEditingController();
   final _scroll = ScrollController();
 
   List<Store> _stores = [];
-  Summary? _summary;
+  List<ProductCategory> _categories = [];
+  DealSummary? _summary;
   final List<Product> _items = [];
   String? _store;
+  String? _category;
+  String _sort = 'best';
   bool _realOnly = false;
   bool _loading = false;
   bool _done = false;
+  int _generation = 0; // ignores results of outdated requests
   Object? _error;
 
   @override
@@ -36,28 +49,35 @@ class _HomeScreenState extends State<HomeScreen> {
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 600) _loadMore();
     });
+    _prefs.addListener(_onPrefs);
     _refresh();
   }
 
+  void _onPrefs() => _refresh();
+
   @override
   void dispose() {
+    _prefs.removeListener(_onPrefs);
     _search.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
   Future<void> _refresh() async {
+    _generation++;
     setState(() {
       _items.clear();
       _done = false;
+      _loading = false;
       _error = null;
     });
     try {
-      final results = await Future.wait([_api.stores(), _api.summary()]);
+      final results = await Future.wait([_api.stores(), _api.summary(), _api.categories()]);
       if (!mounted) return;
       setState(() {
         _stores = results[0] as List<Store>;
-        _summary = results[1] as Summary;
+        _summary = results[1] as DealSummary;
+        _categories = results[2] as List<ProductCategory>;
       });
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -68,23 +88,27 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadMore() async {
     if (_loading || _done) return;
+    final gen = _generation;
     setState(() => _loading = true);
     try {
       final page = await _api.products(
         q: _search.text,
         store: _store,
+        stores: _prefs.favoriteStores,
+        category: _category,
         deal: _realOnly ? 'real' : 'discounted',
+        sort: _sort,
         offset: _items.length,
       );
-      if (!mounted) return;
+      if (!mounted || gen != _generation) return;
       setState(() {
         _items.addAll(page);
         _done = page.length < 30;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      if (mounted && gen == _generation) setState(() => _error = e);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && gen == _generation) setState(() => _loading = false);
     }
   }
 
@@ -98,12 +122,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_error != null && _items.isEmpty) {
       return SafeArea(child: ErrorRetry(error: _error!, onRetry: _refresh));
     }
+    final favs = _prefs.favoriteStores;
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
         onRefresh: _refresh,
         child: CustomScrollView(
           controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
@@ -114,7 +140,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 14),
               ]),
             ),
-            SliverToBoxAdapter(child: _storeChips()),
+            SliverToBoxAdapter(child: _storeChips(favs)),
+            if (_categories.isNotEmpty) ...[
+              const SliverToBoxAdapter(child: SizedBox(height: 8)),
+              SliverToBoxAdapter(child: _categoryChips()),
+            ],
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
               sliver: SliverList.list(children: [
@@ -142,9 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Center(
                   child: _loading
                       ? const CircularProgressIndicator()
-                      : (_items.isEmpty
-                          ? const Text('Asnjë produkt për këtë kërkim.', style: TextStyle(color: K.muted))
-                          : const SizedBox.shrink()),
+                      : (_items.isEmpty ? _empty(favs) : const SizedBox.shrink()),
                 ),
               ),
             ),
@@ -153,6 +181,17 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
+  Widget _empty(List<String> favs) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+        child: Text(
+          favs.isNotEmpty && _store == null
+              ? 'Asnjë zbritje në dyqanet e tua të preferuara. Ndrysho dyqanet te Profili.'
+              : 'Asnjë produkt për këtë kërkim.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: K.muted),
+        ),
+      );
 
   Widget _header() => Row(
         children: [
@@ -201,37 +240,65 @@ class _HomeScreenState extends State<HomeScreen> {
         onChanged: (_) => setState(() {}),
       );
 
-  Widget _storeChips() {
-    final chips = <(String?, String)>[(null, 'Të gjitha'), ..._stores.map((s) => (s.slug, s.name))];
+  Widget _chipRow({
+    required List<(String?, String)> items,
+    required String? selected,
+    required ValueChanged<String?> onPick,
+    bool small = false,
+  }) {
     return SizedBox(
-      height: 40,
+      height: small ? 36 : 40,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        itemCount: chips.length,
+        itemCount: items.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
-          final (slug, label) = chips[i];
-          final selected = slug == _store;
+          final (value, label) = items[i];
+          final isSel = value == selected;
           return ChoiceChip(
             label: Text(label),
-            selected: selected,
+            selected: isSel,
             showCheckmark: false,
-            onSelected: (_) {
-              setState(() => _store = slug);
-              _refresh();
-            },
-            selectedColor: K.ink,
+            visualDensity: small ? VisualDensity.compact : null,
+            onSelected: (_) => onPick(value),
+            selectedColor: small ? K.blueSoft : K.ink,
             backgroundColor: Colors.white,
-            labelStyle: TextStyle(color: selected ? Colors.white : K.ink, fontWeight: FontWeight.w500),
-            shape: StadiumBorder(side: BorderSide(color: selected ? K.ink : K.line)),
+            labelStyle: TextStyle(
+              color: isSel ? (small ? K.blue : Colors.white) : K.ink,
+              fontWeight: FontWeight.w500,
+              fontSize: small ? 12 : 14,
+            ),
+            shape: StadiumBorder(side: BorderSide(color: isSel ? (small ? K.blueSoft : K.ink) : K.line)),
           );
         },
       ),
     );
   }
 
-  Widget _summaryCard(Summary s) {
+  Widget _storeChips(List<String> favs) {
+    final visible = favs.isEmpty ? _stores : _stores.where((s) => favs.contains(s.slug)).toList();
+    return _chipRow(
+      items: [(null, favs.isEmpty ? 'Të gjitha' : 'Dyqanet e mia'), ...visible.map((s) => (s.slug, s.name))],
+      selected: _store,
+      onPick: (v) {
+        setState(() => _store = v);
+        _refresh();
+      },
+    );
+  }
+
+  Widget _categoryChips() => _chipRow(
+        small: true,
+        items: [(null, 'Të gjitha kategoritë'), ..._categories.map((c) => (c.slug, c.label))],
+        selected: _category,
+        onPick: (v) {
+          setState(() => _category = v);
+          _refresh();
+        },
+      );
+
+  Widget _summaryCard(DealSummary s) {
     final share = s.withDiscount == 0 ? 0.0 : s.real / s.withDiscount;
     return Container(
       padding: const EdgeInsets.all(16),
@@ -242,11 +309,13 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${s.withDiscount} produkte në zbritje', style: const TextStyle(color: Color(0xFFB9BCC2), fontSize: 13)),
+                Text('${s.withDiscount} produkte në zbritje',
+                    style: const TextStyle(color: Color(0xFFB9BCC2), fontSize: 13)),
                 const SizedBox(height: 2),
                 Text('${s.real} janë zbritje reale', style: display(22, color: Colors.white)),
                 const SizedBox(height: 4),
-                Text('${s.fake} të shënuara si të rreme', style: const TextStyle(color: Color(0xFFB9BCC2), fontSize: 12)),
+                Text('${s.fake} të shënuara si të rreme',
+                    style: const TextStyle(color: Color(0xFFB9BCC2), fontSize: 12)),
               ],
             ),
           ),
@@ -254,11 +323,13 @@ class _HomeScreenState extends State<HomeScreen> {
             width: 52,
             height: 52,
             child: Stack(alignment: Alignment.center, children: [
-              CircularProgressIndicator(
-                value: share.clamp(0.0, 1.0),
-                strokeWidth: 6,
-                color: const Color(0xFF4ADE80),
-                backgroundColor: const Color(0xFF3A3D44),
+              SizedBox.expand(
+                child: CircularProgressIndicator(
+                  value: share.clamp(0.0, 1.0),
+                  strokeWidth: 6,
+                  color: const Color(0xFF4ADE80),
+                  backgroundColor: const Color(0xFF3A3D44),
+                ),
               ),
               Text('${(share * 100).round()}%',
                   style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
@@ -271,8 +342,27 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _sectionHeader() => Row(
         children: [
-          Text('Zbritjet më të mira', style: display(19)),
-          const Spacer(),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: PopupMenuButton<String>(
+                tooltip: 'Rendit',
+                initialValue: _sort,
+                onSelected: (v) {
+                  setState(() => _sort = v);
+                  _refresh();
+                },
+                itemBuilder: (_) => [for (final (v, l) in _sorts) PopupMenuItem(value: v, child: Text(l))],
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(
+                    child: Text(_sorts.firstWhere((s) => s.$1 == _sort).$2,
+                        style: display(18), overflow: TextOverflow.ellipsis),
+                  ),
+                  const Icon(Icons.expand_more),
+                ]),
+              ),
+            ),
+          ),
           const Text('Vetëm reale', style: TextStyle(fontSize: 13)),
           Switch(
             value: _realOnly,

@@ -1,13 +1,15 @@
 name: kursim
 description: Zbritjet reale nga të gjitha dyqanet e modës në një vend.
 publish_to: "none"
-version: 0.1.0+1
+version: 1.0.0+1
 
 environment:
-  sdk: ">=3.4.0 <4.0.0"
+  sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   http: ^1.2.2
   shared_preferences: ^2.3.2
@@ -15,12 +17,49 @@ dependencies:
   fl_chart: ^0.69.0
   url_launcher: ^6.3.1
   cached_network_image: ^3.4.1
-  google_fonts: ^6.2.1
+  share_plus: ^10.1.4
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.1
+  flutter_native_splash: ^2.4.3
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icon/
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.otf
+        - asset: assets/fonts/Inter-Medium.otf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.otf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.otf
+          weight: 700
+    - family: InterDisplay
+      fonts:
+        - asset: assets/fonts/InterDisplay-SemiBold.otf
+          weight: 600
+        - asset: assets/fonts/InterDisplay-Bold.otf
+          weight: 700
+
+# dart run flutter_launcher_icons
+flutter_launcher_icons:
+  image_path: assets/icon/icon.png
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  adaptive_icon_background: "#111214"
+  adaptive_icon_foreground: assets/icon/icon_foreground.png
+
+# dart run flutter_native_splash:create
+flutter_native_splash:
+  color: "#F6F6F3"
+  image: assets/icon/splash.png
+  android_12:
+    color: "#F6F6F3"
+    image: assets/icon/splash.png
