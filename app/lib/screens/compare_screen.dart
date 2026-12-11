@@ -172,14 +172,14 @@ class _CompareScreenState extends State<CompareScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                      color: !here && (a?.score ?? 0) >= 85 ? K.blueSoft : K.chip,
+                      color: !here && a.score >= 85 ? K.blueSoft : K.chip,
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: Text(here ? 'Ky produkt' : '${a?.score ?? 0}%',
+                    child: Text(here ? 'Ky produkt' : '${a.score}%',
                         style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: !here && (a?.score ?? 0) >= 85 ? K.blue : K.muted)),
+                            color: !here && a.score >= 85 ? K.blue : K.muted)),
                   ),
                 ]),
                 const SizedBox(height: 2),
