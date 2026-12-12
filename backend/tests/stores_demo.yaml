@@ -1,0 +1,9 @@
+stores:
+  - {slug: zara, name: Zara, website: "https://www.zara.com", use_real: false}
+  - {slug: bershka, name: Bershka, website: "https://www.bershka.com", use_real: false}
+  - {slug: pullandbear, name: Pull&Bear, website: "https://www.pullandbear.com", use_real: false}
+  - {slug: stradivarius, name: Stradivarius, website: "https://www.stradivarius.com", use_real: false}
+  - {slug: mango, name: Mango, website: "https://shop.mango.com", use_real: false}
+  - {slug: lcwaikiki, name: LC Waikiki, website: "https://www.lcw.com", use_real: false}
+  - {slug: reserved, name: Reserved, website: "https://www.reserved.com", use_real: false}
+  - {slug: massimodutti, name: Massimo Dutti, website: "https://www.massimodutti.com", use_real: false}

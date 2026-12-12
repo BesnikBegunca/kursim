@@ -84,8 +84,10 @@ def _product(session: Session, pid: int) -> Product:
 
 
 def alternatives(session: Session, p: Product, min_score: int = 60, limit: int = 10):
-    q = (select(Product).options(selectinload(Product.store))
-         .where(Product.active, Product.id != p.id, Product.store_id != p.store_id))
+    q = (select(Product).join(Store).options(selectinload(Product.store))
+         .where(Product.active, Store.enabled, Product.id != p.id, Product.store_id != p.store_id))
+    if p.gender:
+        q = q.where((Product.gender == p.gender) | (Product.gender.is_(None)))
     if p.category:
         q = q.where(Product.category == p.category)
     scored = []
@@ -119,7 +121,8 @@ CATEGORY_LABELS = {
 @app.get("/categories", response_model=list[schemas.CategoryOut])
 def categories(session: DB):
     rows = session.execute(
-        select(Product.category, func.count()).where(Product.active, Product.category.is_not(None))
+        select(Product.category, func.count()).join(Store)
+        .where(Product.active, Store.enabled, Product.category.is_not(None))
         .group_by(Product.category).order_by(func.count().desc())
     ).all()
     return [schemas.CategoryOut(slug=c, label=CATEGORY_LABELS.get(c, c.title()), count=n) for c, n in rows]
@@ -127,7 +130,7 @@ def categories(session: DB):
 
 @app.get("/summary", response_model=schemas.Summary)
 def summary(session: DB):
-    active = select(func.count()).select_from(Product).where(Product.active)
+    active = select(func.count()).select_from(Product).join(Store).where(Product.active, Store.enabled)
     return schemas.Summary(
         products=session.scalar(active) or 0,
         with_discount=session.scalar(active.where(Product.original_price > Product.price)) or 0,
@@ -149,7 +152,8 @@ def products(
     limit: int = Query(30, le=100),
     offset: int = 0,
 ):
-    stmt = select(Product).join(Store).options(selectinload(Product.store)).where(Product.active)
+    stmt = (select(Product).join(Store).options(selectinload(Product.store))
+            .where(Product.active, Store.enabled))
     if q:
         for word in q.split():
             stmt = stmt.where(Product.name.ilike(f"%{word}%"))
@@ -184,8 +188,10 @@ def products(
 @app.get("/products/{pid}", response_model=schemas.ProductDetail)
 def product_detail(pid: int, session: DB, did: DeviceId):
     p = _product(session, pid)
-    v = pricing.evaluate([pricing.Point(s.captured_at, s.price, s.original_price) for s in p.snapshots],
-                         now=utcnow(), window_days=settings.history_window_days,
+    now = utcnow()
+    v = pricing.evaluate([pricing.Point(s.captured_at, s.price, s.original_price) for s in p.snapshots]
+                         + [pricing.Point(now, p.price, p.original_price)],
+                         now=now, window_days=settings.history_window_days,
                          min_history_days=settings.min_history_days)
     best = None
     cheaper = [(o, s) for o, s in alternatives(session, p) if o.price < p.price]
@@ -209,11 +215,19 @@ def history(pid: int, session: DB, days: int = Query(90, ge=7, le=730)):
     snaps = session.scalars(select(PriceSnapshot).where(PriceSnapshot.product_id == pid,
                                                         PriceSnapshot.captured_at >= since)
                             .order_by(PriceSnapshot.captured_at)).all()
+    p = session.get(Product, pid)
+    if not p:
+        raise HTTPException(404, "Produkti nuk u gjet")
+    if not snaps:  # price unchanged during the window: start the line at the window's start
+        older = session.scalars(select(PriceSnapshot).where(PriceSnapshot.product_id == pid)
+                                .order_by(PriceSnapshot.captured_at.desc()).limit(1)).first()
+        if older:
+            snaps = [older]
     by_day = {}
     for s in snaps:
-        by_day[s.captured_at.date()] = s
-    return [schemas.PricePoint(date=d, price=s.price, original_price=s.original_price)
-            for d, s in by_day.items()]
+        by_day[max(s.captured_at, since).date()] = (s.price, s.original_price)
+    by_day[utcnow().date()] = (p.price, p.original_price)
+    return [schemas.PricePoint(date=d, price=pr, original_price=orig) for d, (pr, orig) in sorted(by_day.items())]
 
 
 @app.get("/products/{pid}/compare", response_model=schemas.CompareOut)
@@ -313,6 +327,7 @@ def trigger_scrape(x_admin_key: Annotated[str | None, Header()] = None, store: s
     key = os.environ.get("ADMIN_KEY")
     if not key or x_admin_key != key:
         raise HTTPException(403, "forbidden")
-    from .ingest import run_all
+    from .ingest import run_all_in_background
 
-    return run_all(store)
+    started = run_all_in_background(store)
+    return {"started": started, "note": "running in background; see logs" if started else "already running"}

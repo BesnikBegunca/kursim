@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import yaml
@@ -17,6 +20,8 @@ from .models import PriceSnapshot, Product, Store, utcnow
 from .scrapers import SCRAPERS, ScrapedProduct
 
 log = logging.getLogger("kursim.ingest")
+_run_lock = threading.Lock()
+COMMIT_EVERY = 200
 
 
 def load_store_config() -> list[dict]:
@@ -26,7 +31,9 @@ def load_store_config() -> list[dict]:
 
 def sync_stores(session: Session, config: list[dict]) -> dict[str, Store]:
     stores = {s.slug: s for s in session.scalars(select(Store))}
+    configured = set()
     for c in config:
+        configured.add(c["slug"])
         s = stores.get(c["slug"])
         if not s:
             s = Store(slug=c["slug"], name=c["name"], website=c["website"])
@@ -34,12 +41,17 @@ def sync_stores(session: Session, config: list[dict]) -> dict[str, Store]:
             stores[c["slug"]] = s
         s.name, s.website = c["name"], c["website"]
         s.enabled = c.get("enabled", True)
+    for slug, s in stores.items():  # stores removed from stores.yaml are hidden
+        if slug not in configured:
+            s.enabled = False
     session.flush()
     return stores
 
 
-def refresh_verdict(session: Session, product: Product, now: datetime) -> pricing.Verdict:
+def refresh_verdict(product: Product, now: datetime) -> pricing.Verdict:
     points = [pricing.Point(s.captured_at, s.price, s.original_price) for s in product.snapshots]
+    # Snapshots are stored only when the price changes, so add "today" explicitly.
+    points.append(pricing.Point(now, product.price, product.original_price))
     v = pricing.evaluate(points, now=now, window_days=settings.history_window_days,
                          min_history_days=settings.min_history_days)
     product.deal_kind = v.kind
@@ -62,10 +74,12 @@ def upsert(session: Session, store: Store, sp: ScrapedProduct, now: datetime) ->
     else:
         change["old_price"], change["old_sizes"] = p.price, p.sizes_in_stock
 
-    p.url, p.name = sp.url, sp.name
+    p.url, p.name = sp.url[:500], sp.name[:255]
     p.price, p.original_price, p.currency = sp.price, sp.original_price, sp.currency
-    p.image_url = sp.image_url or p.image_url
-    p.color = sp.color or p.color
+    p.image_url = (sp.image_url or p.image_url or None)
+    if p.image_url:
+        p.image_url = p.image_url[:500]
+    p.color = (sp.color or p.color or None)
     p.composition = sp.composition or p.composition
     p.gender = sp.gender or p.gender
     p.category = sp.category or p.category
@@ -73,57 +87,87 @@ def upsert(session: Session, store: Store, sp: ScrapedProduct, now: datetime) ->
         p.sizes_in_stock = sp.sizes_in_stock
     p.last_seen, p.active = now, True
 
-    # One snapshot per day, plus one whenever the price changes.
+    # A snapshot only when the price (or crossed-out price) changes — keeps the DB small.
     last = p.snapshots[-1] if p.snapshots else None
-    if (not last or last.captured_at.date() != now.date()
-            or abs(last.price - sp.price) > 0.004 or last.original_price != sp.original_price):
+    if not last or abs(last.price - sp.price) > 0.004 or last.original_price != sp.original_price:
         p.snapshots.append(PriceSnapshot(price=sp.price, original_price=sp.original_price, captured_at=now))
     return p, change
 
 
-def run_store(session: Session, store: Store, cfg: dict, now: datetime) -> int:
+def run_store(slug: str, cfg: dict, now: datetime) -> int | str:
+    started = time.monotonic()
     opts = dict(cfg["real"]) if cfg.get("use_real") and cfg.get("real") else {"type": "demo"}
-    scraper = SCRAPERS[opts.pop("type")](store.slug, opts)
+    scraper = SCRAPERS[opts.pop("type")](slug, opts)
     seen_ids: set[int] = set()
     changes = []
-    try:
-        for sp in scraper.scrape():
-            p, change = upsert(session, store, sp, now)
-            session.flush()
-            refresh_verdict(session, p, now)
-            seen_ids.add(p.id)
-            changes.append((p, change))
-    finally:
-        scraper.close()
+    with SessionLocal() as session:
+        store = session.scalar(select(Store).where(Store.slug == slug))
+        try:
+            for sp in scraper.scrape():
+                try:
+                    with session.begin_nested():  # one bad product must not undo the others
+                        p, change = upsert(session, store, sp, now)
+                        session.flush()
+                        refresh_verdict(p, now)
+                except Exception:
+                    log.exception("%s: could not save %s", slug, sp.external_id)
+                    continue
+                seen_ids.add(p.id)
+                if not change["new"]:
+                    changes.append((p, change))
+                if len(seen_ids) % COMMIT_EVERY == 0:
+                    session.commit()
+                    log.info("%s: %d products saved so far", slug, len(seen_ids))
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            log.exception("store %s failed after %d products", slug, len(seen_ids))
+            if not seen_ids:
+                return f"error: {e}"
+        finally:
+            scraper.close()
 
-    # Products not seen for 3 days are hidden (sold out / removed).
-    for p in session.scalars(select(Product).where(Product.store_id == store.id, Product.active)):
-        if p.id not in seen_ids and p.last_seen < now - timedelta(days=3):
-            p.active = False
-
-    store.last_scraped_at = now
-    check_watches(session, changes)
+        if seen_ids:
+            # Hide demo rows and products that disappeared from the store.
+            for p in session.scalars(select(Product).where(Product.store_id == store.id, Product.active)):
+                if p.id not in seen_ids and ("/demo/" in p.url or p.last_seen < now - timedelta(days=2)):
+                    p.active = False
+            store.last_scraped_at = now
+            check_watches(session, changes)
+            session.commit()
+    log.info("%s: done, %d products in %.0fs (%d requests, %d errors)", slug, len(seen_ids),
+             time.monotonic() - started, scraper.requests, scraper.errors)
     return len(seen_ids)
 
 
 def run_all(only: str | None = None) -> dict[str, int | str]:
-    now = utcnow()
-    results: dict[str, int | str] = {}
-    config = load_store_config()
-    with SessionLocal() as session:
-        stores = sync_stores(session, config)
-        session.commit()
-        for cfg in config:
-            if only and cfg["slug"] != only:
-                continue
-            store = stores[cfg["slug"]]
-            if not store.enabled:
-                continue
-            try:
-                results[cfg["slug"]] = run_store(session, store, cfg, now)
-                session.commit()
-            except Exception as e:  # one broken store must not stop the others
-                session.rollback()
-                log.exception("store %s failed", cfg["slug"])
-                results[cfg["slug"]] = f"error: {e}"
-    return results
+    if not _run_lock.acquire(blocking=False):
+        log.info("a scrape is already running; skipping")
+        return {"status": "already running"}
+    try:
+        now = utcnow()
+        config = load_store_config()
+        with SessionLocal() as session:
+            sync_stores(session, config)
+            session.commit()
+        todo = [c for c in config if (not only or c["slug"] == only) and c.get("enabled", True)]
+        with ThreadPoolExecutor(max_workers=int(settings.scrape_workers)) as pool:
+            futures = {c["slug"]: pool.submit(run_store, c["slug"], c, now) for c in todo}
+            results = {}
+            for slug, f in futures.items():
+                try:
+                    results[slug] = f.result()
+                except Exception as e:  # pragma: no cover
+                    log.exception("store %s crashed", slug)
+                    results[slug] = f"error: {e}"
+        log.info("scrape finished: %s", results)
+        return results
+    finally:
+        _run_lock.release()
+
+
+def run_all_in_background(only: str | None = None) -> bool:
+    if _run_lock.locked():
+        return False
+    threading.Thread(target=run_all, args=(only,), daemon=True, name="scrape").start()
+    return True

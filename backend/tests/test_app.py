@@ -2,6 +2,8 @@ import os
 from datetime import datetime, timedelta
 
 os.environ["DATABASE_URL"] = "sqlite:///./test_kursim.db"
+os.environ["STORES_FILE"] = os.path.join(os.path.dirname(__file__), "stores_demo.yaml")
+os.environ["SCRAPE_WORKERS"] = "1"
 if os.path.exists("test_kursim.db"):
     os.remove("test_kursim.db")
 

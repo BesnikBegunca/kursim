@@ -1,82 +1,50 @@
-# Which stores to follow and how to read them.
+# Stores followed by Kursim — the full catalogue of each store's Kosovo site.
 #
-# use_real: false -> offline sample data (works everywhere, good for developing the app)
 # use_real: true  -> read the live store with the settings under `real:`
+# use_real: false -> offline sample data (for local development without internet)
 #
-# real.type: zara     -> Zara JSON (category pages)
-# real.type: itxrest  -> Bershka / Pull&Bear / Stradivarius / Massimo Dutti JSON
-# real.type: jsonld   -> any site with schema.org Product data on product pages (Mango, LC Waikiki, Reserved...)
-#
-# The IDs below are PLACEHOLDERS. Find the real ones for your country:
-# open the store's sale page in Chrome → DevTools → Network → filter "products" or "itxrest"
-# and copy the IDs from the request URLs. Then set `use_real: true`.
+# LC Waikiki is not here: its site blocks automated access (Cloudflare).
+# Reserved is not here: it has no Kosovo store.
 
 stores:
   - slug: zara
     name: Zara
-    website: https://www.zara.com
-    use_real: false
-    real:
-      type: zara
-      country: al            # the country site you shop on
-      lang: en
-      gender: women
-      category_ids: [0000000]   # e.g. the "SALE / Woman" category id
+    website: https://www.zara.com/xk/
+    use_real: true
+    real: {type: zara, country: xk, lang: en, delay: 0.6}
 
   - slug: bershka
     name: Bershka
-    website: https://www.bershka.com
-    use_real: false
-    real:
-      type: itxrest
-      host: https://www.bershka.com
-      store_id: 0
-      catalog_id: 0
-      language_id: -1
-      product_url_prefix: https://www.bershka.com/al/
-      gender: women
-      category_ids: [0000000]
+    website: https://www.bershka.com/xk/
+    use_real: true
+    real: {type: itxrest, host: "https://www.bershka.com", store_id: 45009595, catalog_id: 40259538, country: xk, delay: 0.8}
 
   - slug: pullandbear
     name: Pull&Bear
-    website: https://www.pullandbear.com
-    use_real: false
+    website: https://www.pullandbear.com/xk/
+    use_real: true
+    real: {type: itxrest, host: "https://www.pullandbear.com", store_id: 25009495, catalog_id: 20309459, country: xk, delay: 0.8}
 
   - slug: stradivarius
     name: Stradivarius
-    website: https://www.stradivarius.com
-    use_real: false
-
-  - slug: mango
-    name: Mango
-    website: https://shop.mango.com
-    use_real: false
-    real:
-      type: jsonld
-      listing_urls: [https://shop.mango.com/xk/en/c/women/promotion]
-      link_pattern: 'href="(/xk/en/p/[^"]+)"'
-      gender: women
-
-  - slug: lcwaikiki
-    name: LC Waikiki
-    website: https://www.lcw.com
-    use_real: false
-
-  - slug: reserved
-    name: Reserved
-    website: https://www.reserved.com
-    use_real: false
+    website: https://www.stradivarius.com/xk/
+    use_real: true
+    real: {type: itxrest, host: "https://www.stradivarius.com", store_id: 55009645, catalog_id: 50331065, country: xk, delay: 0.8}
 
   - slug: massimodutti
     name: Massimo Dutti
-    website: https://www.massimodutti.com
-    use_real: false
-    real:
-      type: itxrest
-      host: https://www.massimodutti.com
-      store_id: 0
-      catalog_id: 0
-      language_id: -1
-      product_url_prefix: https://www.massimodutti.com/al/
-      gender: women
-      category_ids: [0000000]
+    website: https://www.massimodutti.com/xk/
+    use_real: true
+    real: {type: itxrest, host: "https://www.massimodutti.com", store_id: 35009545, catalog_id: 30359503, country: xk, delay: 0.8}
+
+  - slug: oysho
+    name: Oysho
+    website: https://www.oysho.com/xk/
+    use_real: true
+    real: {type: itxrest, host: "https://www.oysho.com", store_id: 65009695, catalog_id: 60361118, country: xk, delay: 0.8}
+
+  - slug: mango
+    name: Mango
+    website: https://shop.mango.com/xk/en
+    use_real: true
+    real: {type: mango, sitemap_locale: en-al, country_iso: XK, site_path: /xk/en/, delay: 0.25, referer: "https://shop.mango.com/"}

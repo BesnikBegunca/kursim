@@ -1,134 +1,202 @@
-"""Inditex stores: Zara, and the itxrest family (Bershka, Pull&Bear, Stradivarius, Massimo Dutti).
+"""Inditex stores: Zara (its own JSON) and the itxrest family
+(Bershka, Pull&Bear, Stradivarius, Massimo Dutti, Oysho).
 
-These read the same JSON the stores' own websites load. Endpoints and IDs change from time
-to time and differ per country, so every ID lives in stores.yaml. Open the store's website,
-DevTools → Network → filter "products" / "itxrest", and copy the IDs you see there.
+These read the same JSON the stores' own websites load, for the whole catalogue of one
+country site (Kosovo = "xk"). Every product of every category is collected once.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Iterator
 
-from .base import BaseScraper, ScrapedProduct, guess_category
+from .base import BaseScraper, ScrapedProduct, cents, guess_category, guess_gender, slugify
 
-
-def _cents(v) -> float | None:
-    if v in (None, "", 0, "0"):
-        return None
-    try:
-        return round(int(v) / 100, 2)
-    except (TypeError, ValueError):
-        return None
+log = logging.getLogger("kursim.scrapers.inditex")
 
 
 class ZaraScraper(BaseScraper):
-    """options: country (e.g. 'al'), lang ('en'), category_ids: [..], gender."""
+    """options: country ('xk'), lang ('en'), max_categories (optional, for testing)."""
 
     def scrape(self) -> Iterator[ScrapedProduct]:
-        cc, lang = self.options["country"], self.options.get("lang", "en")
+        cc, lang = self.options.get("country", "xk"), self.options.get("lang", "en")
         base = f"https://www.zara.com/{cc}/{lang}"
-        for cat in self.options["category_ids"]:
-            data = self.get(f"{base}/category/{cat}/products", params={"ajax": "true"}).json()
+        tree = self.get_json(f"{base}/categories", params={"ajax": "true"})
+
+        leaves: list[tuple[int, str, str]] = []
+
+        def walk(c: dict, path: str, section: str) -> None:
+            subs = c.get("subcategories") or []
+            if not subs:
+                if c.get("layout") == "products-category-view" and not c.get("redirectCategoryId"):
+                    leaves.append((c["id"], f"{path}/{c.get('name', '')}", section))
+                return
+            for s in subs:
+                walk(s, f"{path}/{c.get('name', '')}", section)
+
+        for c in tree.get("categories", []):
+            walk(c, "", c.get("sectionName") or c.get("name") or "")
+        limit = int(self.options.get("max_categories") or 0)
+        if limit:
+            leaves = leaves[:limit]
+        log.info("zara: %d categories", len(leaves))
+
+        seen: set[str] = set()
+        for cat_id, path, section in leaves:
+            try:
+                data = self.get_json(f"{base}/category/{cat_id}/products", params={"ajax": "true"})
+            except RuntimeError as e:
+                log.warning("zara category %s: %s", cat_id, e)
+                continue
             for group in data.get("productGroups", []):
                 for el in group.get("elements", []):
-                    for c in el.get("commercialComponents", []) or []:
-                        p = self._parse(c, base)
-                        if p:
+                    for comp in el.get("commercialComponents", []) or []:
+                        p = self._parse(comp, base, section, path)
+                        if p and p.external_id not in seen:
+                            seen.add(p.external_id)
                             yield p
 
-    def _parse(self, c: dict, base: str) -> ScrapedProduct | None:
+    def _parse(self, c: dict, base: str, section: str, path: str) -> ScrapedProduct | None:
         if c.get("type") not in (None, "Product"):
             return None
         colors = (c.get("detail") or {}).get("colors") or [{}]
         col = colors[0]
-        price = _cents(col.get("price") or c.get("price"))
+        price = cents(col.get("price") or c.get("price"))
         if not price:
             return None
+        old = cents(col.get("oldPrice") or c.get("oldPrice") or col.get("originalPrice"))
         seo = c.get("seo") or {}
-        url = f"{base}/{seo.get('keyword', 'p')}-p{seo.get('seoProductId', c.get('id'))}.html"
+        url = f"{base}/{seo.get('keyword', 'product')}-p{seo.get('seoProductId', c.get('id'))}.html"
         img = None
-        media = (col.get("xmedia") or c.get("xmedia") or [])
-        if media:
-            m = media[0]
-            img = (m.get("url") or "").replace("{width}", "750") or None
-            if not img and m.get("path"):
-                img = f"https://static.zara.net/photos//{m['path']}/w/750/{m['name']}.jpg?ts={m.get('timestamp', '')}"
-        name = c.get("name", "").strip()
+        for m in (col.get("xmedia") or c.get("xmedia") or []):
+            if m.get("type") == "image":
+                img = (m.get("url") or "").replace("{width}", "750") or \
+                      (m.get("extraInfo") or {}).get("deliveryUrl")
+                if img:
+                    break
+        name = (c.get("name") or "").strip().capitalize()
         return ScrapedProduct(
             external_id=str(c.get("id")),
             name=name,
             url=url,
             price=price,
-            original_price=_cents(col.get("oldPrice") or c.get("oldPrice")),
+            original_price=old if old and old > price else None,
             image_url=img,
             color=col.get("name"),
-            gender=self.options.get("gender"),
-            category=guess_category(name, c.get("familyName"), c.get("subfamilyName")),
+            gender=guess_gender(c.get("sectionName"), section),
+            category=guess_category(name, c.get("familyName"), c.get("subfamilyName"), path),
         )
 
 
 class ItxRestScraper(BaseScraper):
-    """Bershka / Pull&Bear / Stradivarius / Massimo Dutti.
+    """Bershka / Pull&Bear / Stradivarius / Massimo Dutti / Oysho.
 
-    options: host ('https://www.bershka.com'), store_id, catalog_id, language_id,
-             category_ids: [..], product_url_prefix ('https://www.bershka.com/xk/'), gender.
+    options: host ('https://www.bershka.com'), store_id, catalog_id, country ('xk'),
+             language_id (-1 = English), batch (product details per request), max_categories.
     """
-
-    BATCH = 40
 
     def scrape(self) -> Iterator[ScrapedProduct]:
         o = self.options
-        root = f"{o['host']}/itxrest/3/catalog/store/{o['store_id']}/{o['catalog_id']}"
-        params = {"languageId": o.get("language_id", -1), "appId": 1}
-        for cat in o["category_ids"]:
-            ids = self.get(f"{root}/category/{cat}/product", params=params).json().get("productIds", [])
-            for i in range(0, len(ids), self.BATCH):
-                chunk = ",".join(str(x) for x in ids[i:i + self.BATCH])
-                data = self.get(f"{root}/productsArray", params={**params, "productIds": chunk}).json()
-                for prod in data.get("products", []):
-                    p = self._parse(prod)
-                    if p:
-                        yield p
+        host, store, catalog = o["host"].rstrip("/"), o["store_id"], o.get("catalog_id", 1)
+        lang = o.get("language_id", -1)
+        params = {"languageId": lang, "appId": 1}
 
-    def _parse(self, prod: dict) -> ScrapedProduct | None:
+        tree = self.get_json(f"{host}/itxrest/2/catalog/store/{store}/{catalog}/category",
+                             params={**params, "typeCatalog": 1})
+        leaves: list[tuple[int, str]] = []
+
+        def walk(c: dict, path: str) -> None:
+            subs = c.get("subcategories") or []
+            name = c.get("nameEn") or c.get("name") or ""
+            if not subs:
+                leaves.append((c["id"], f"{path}/{name}"))
+            for s in subs:
+                walk(s, f"{path}/{name}")
+
+        for c in tree.get("categories", []):
+            walk(c, "")
+        limit = int(o.get("max_categories") or 0)
+        if limit:
+            leaves = leaves[:limit]
+        log.info("%s: %d categories", self.store_slug, len(leaves))
+
+        # 1) every product id, remembering one category path for gender/category hints
+        ids: dict[int, str] = {}
+        for cat_id, path in leaves:
+            try:
+                d = self.get_json(f"{host}/itxrest/3/catalog/store/{store}/{catalog}/category/{cat_id}/product",
+                                  params=params)
+            except RuntimeError as e:
+                log.warning("%s category %s: %s", self.store_slug, cat_id, e)
+                continue
+            for pid in d.get("productIds") or []:
+                ids.setdefault(int(pid), path)
+        log.info("%s: %d unique products", self.store_slug, len(ids))
+
+        # 2) details in batches
+        batch = int(o.get("batch", 20))
+        all_ids = list(ids)
+        for i in range(0, len(all_ids), batch):
+            chunk = all_ids[i:i + batch]
+            try:
+                d = self.get_json(f"{host}/itxrest/3/catalog/store/{store}/{catalog}/productsArray",
+                                  params={**params, "productIds": ",".join(map(str, chunk))})
+            except RuntimeError as e:
+                log.warning("%s products batch %d: %s", self.store_slug, i, e)
+                continue
+            for prod in d.get("products", []):
+                p = self._parse(prod, ids.get(int(prod.get("id", 0)), ""))
+                if p:
+                    yield p
+
+    def _parse(self, prod: dict, path: str) -> ScrapedProduct | None:
         summaries = prod.get("bundleProductSummaries") or [prod]
-        detail = (summaries[0].get("detail") or {})
+        s0 = summaries[0]
+        detail = s0.get("detail") or prod.get("detail") or {}
         colors = detail.get("colors") or [{}]
         col = colors[0]
-        sizes = col.get("sizes") or []
-        price = None
-        old = None
+        price = old = None
         in_stock = []
-        for s in sizes:
-            price = price or _cents(s.get("price"))
-            old = old or _cents(s.get("oldPrice"))
-            if s.get("visibilityValue", "SHOW") == "SHOW" and s.get("isBuyable", True):
-                in_stock.append(s.get("name"))
+        for size in col.get("sizes") or []:
+            price = price or cents(size.get("price"))
+            old = old or cents(size.get("oldPrice"))
+            if size.get("visibilityValue", "SHOW") == "SHOW" and size.get("isBuyable", True):
+                in_stock.append(size.get("name"))
         if not price:
             return None
-        name = (prod.get("name") or "").strip()
+
         img = None
-        xmedia = detail.get("xmedia") or []
-        if xmedia and xmedia[0].get("xmediaItems"):
-            items = xmedia[0]["xmediaItems"][0].get("medias") or []
-            if items:
-                img = items[0].get("extraInfo", {}).get("url") or None
-        keyword = (prod.get("productUrl") or summaries[0].get("productUrl") or "").strip("/")
-        url = (self.options.get("product_url_prefix", self.options["host"] + "/") + keyword) if keyword \
-            else self.options["host"]
+        for xm in detail.get("xmedia") or []:
+            for item in xm.get("xmediaItems") or []:
+                for m in item.get("medias") or []:
+                    img = (m.get("extraInfo") or {}).get("deliveryUrl")
+                    if img:
+                        break
+                if img:
+                    break
+            if img:
+                break
+
+        name = (prod.get("nameEn") or prod.get("name") or "").strip()
+        local_name = (prod.get("name") or name).strip()
+        pid = prod.get("id")
+        url = f"{self.options['host'].rstrip('/')}/{self.options.get('country', 'xk')}/{slugify(local_name)}-c0p{pid}.html"
+        family = (detail.get("familyInfo") or {}).get("familyName") or prod.get("familyNameEN")
+        subfamily = (detail.get("subfamilyInfo") or {}).get("subFamilyName") or prod.get("subFamilyNameEN")
+        composition = " ".join(
+            f"{c.get('percentage', '')}% {c.get('name', '')}"
+            for part in (detail.get("composition") or []) for c in (part.get("composition") or [])
+        ) or None
         return ScrapedProduct(
-            external_id=str(prod.get("id")),
+            external_id=str(pid),
             name=name,
             url=url,
             price=price,
-            original_price=old,
+            original_price=old if old and old > price else None,
             image_url=img,
             color=col.get("name"),
-            composition=" ".join(
-                f"{c.get('percentage', '')} {c.get('name', '')}"
-                for part in (detail.get("composition") or []) for c in (part.get("composition") or [])
-            ) or None,
-            gender=self.options.get("gender"),
-            category=guess_category(name, detail.get("familyInfo", {}).get("familyName")),
+            composition=composition,
+            gender=guess_gender(prod.get("sectionNameEN"), path),
+            category=guess_category(name, family, subfamily, path),
             sizes_in_stock=[s for s in in_stock if s],
         )
