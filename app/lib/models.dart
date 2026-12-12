@@ -158,12 +158,14 @@ class DealSummary {
   final int withDiscount;
   final int real;
   final int fake;
+  final int stores;
 
   DealSummary.fromJson(Map<String, dynamic> j)
       : products = j['products'],
         withDiscount = j['with_discount'],
         real = j['real'],
-        fake = j['fake'];
+        fake = j['fake'],
+        stores = j['stores'] ?? 0;
 }
 
 class Watch {

@@ -37,7 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _store;
   String? _category;
   String _sort = 'best';
-  bool _realOnly = false;
+  String _deal = 'any'; // any | discounted | real
   bool _loading = false;
   bool _done = false;
   int _generation = 0; // ignores results of outdated requests
@@ -96,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
         store: _store,
         stores: _prefs.favoriteStores,
         category: _category,
-        deal: _realOnly ? 'real' : 'discounted',
+        deal: _deal,
         sort: _sort,
         offset: _items.length,
       );
@@ -186,8 +186,10 @@ class _HomeScreenState extends State<HomeScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
         child: Text(
           favs.isNotEmpty && _store == null
-              ? 'Asnjë zbritje në dyqanet e tua të preferuara. Ndrysho dyqanet te Profili.'
-              : 'Asnjë produkt për këtë kërkim.',
+              ? 'Asnjë produkt në dyqanet e tua të preferuara për këtë filtër. Ndrysho dyqanet te Profili.'
+              : (_deal == 'any'
+                  ? 'Asnjë produkt për këtë kërkim.'
+                  : 'Asnjë zbritje për këtë kërkim tani. Provo "Të gjitha".'),
           textAlign: TextAlign.center,
           style: const TextStyle(color: K.muted),
         ),
@@ -299,7 +301,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
 
   Widget _summaryCard(DealSummary s) {
-    final share = s.withDiscount == 0 ? 0.0 : s.real / s.withDiscount;
+    final share = s.products == 0 ? 0.0 : s.withDiscount / s.products;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(color: K.ink, borderRadius: BorderRadius.circular(18)),
@@ -309,12 +311,12 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${s.withDiscount} produkte në zbritje',
+                Text('${_fmt(s.products)} produkte nga ${s.stores} dyqane',
                     style: const TextStyle(color: Color(0xFFB9BCC2), fontSize: 13)),
                 const SizedBox(height: 2),
-                Text('${s.real} janë zbritje reale', style: display(22, color: Colors.white)),
+                Text('${_fmt(s.withDiscount)} në zbritje', style: display(22, color: Colors.white)),
                 const SizedBox(height: 4),
-                Text('${s.fake} të shënuara si të rreme',
+                Text('${_fmt(s.real)} zbritje reale · ${_fmt(s.fake)} të rreme',
                     style: const TextStyle(color: Color(0xFFB9BCC2), fontSize: 12)),
               ],
             ),
@@ -340,6 +342,16 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  String _fmt(int n) {
+    final str = n.toString();
+    final buf = StringBuffer();
+    for (var i = 0; i < str.length; i++) {
+      if (i > 0 && (str.length - i) % 3 == 0) buf.write('.');
+      buf.write(str[i]);
+    }
+    return buf.toString();
+  }
+
   Widget _sectionHeader() => Row(
         children: [
           Expanded(
@@ -363,11 +375,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          const Text('Vetëm reale', style: TextStyle(fontSize: 13)),
-          Switch(
-            value: _realOnly,
+          Segmented<String>(
+            options: const [('any', 'Të gjitha'), ('discounted', 'Zbritje'), ('real', 'Reale')],
+            value: _deal,
             onChanged: (v) {
-              setState(() => _realOnly = v);
+              setState(() => _deal = v);
               _refresh();
             },
           ),

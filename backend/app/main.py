@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from . import matching, pricing, schemas
@@ -15,6 +16,8 @@ from .config import settings
 from .db import get_session, init_db
 from .models import Alert, Device, PriceSnapshot, Product, Store, Watch, utcnow
 
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("kursim").setLevel(logging.INFO)
 log = logging.getLogger("kursim.api")
 
 
@@ -54,9 +57,13 @@ def get_or_create_device(session: Session, did: str | None) -> Device:
         raise HTTPException(400, "X-Device-Id header mungon")
     d = session.get(Device, did)
     if not d:
-        d = Device(id=did)
-        session.add(d)
-        session.flush()
+        try:
+            with session.begin_nested():
+                d = Device(id=did)
+                session.add(d)
+                session.flush()
+        except IntegrityError:  # two requests from the same phone at once
+            d = session.get(Device, did)
     return d
 
 

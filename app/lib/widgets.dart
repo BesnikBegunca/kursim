@@ -17,7 +17,7 @@ class DealBadge extends StatelessWidget {
       DealKind.real => ('Reale −${(realPct ?? shownPct ?? 0).round()}%', K.greenSoft, K.green),
       DealKind.fake => ('E rreme −${(shownPct ?? 0).round()}%', K.orangeSoft, K.orange),
       DealKind.lowest => ('Më i ulëti 90 ditë', K.blueSoft, K.blue),
-      DealKind.fresh => ('E re', K.chip, K.muted),
+      DealKind.fresh => shownPct != null ? ('−${shownPct!.round()}%', K.chip, K.ink) : ('', K.chip, K.ink),
       DealKind.none => shownPct != null ? ('−${shownPct!.round()}%', K.chip, K.ink) : ('', K.chip, K.ink),
     };
     if (text.isEmpty) return const SizedBox.shrink();
