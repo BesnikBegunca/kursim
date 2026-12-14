@@ -113,8 +113,11 @@ class Api {
     );
   }
 
-  Future<NotifySettings> registerDevice({String? pushToken}) async =>
-      NotifySettings.fromJson(await _send('POST', '/device', body: {'push_token': pushToken}));
+  Future<NotifySettings> registerDevice({String? pushToken, String? platform}) async =>
+      NotifySettings.fromJson(
+          await _send('POST', '/device', body: {'push_token': pushToken, 'platform': platform}));
+
+  Future<LiveInfo> live(int id) async => LiveInfo.fromJson(await _send('GET', '/products/$id/live'));
 
   Future<NotifySettings> saveSettings(NotifySettings s) async =>
       NotifySettings.fromJson(await _send('PUT', '/device/settings', body: s.toJson()));

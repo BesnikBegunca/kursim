@@ -128,6 +128,7 @@ class Alternative {
 
 class ProductDetail {
   final Product product;
+  final List<String> images;
   final String? composition;
   final DateTime lastSeen;
   final Verdict verdict;
@@ -135,6 +136,7 @@ class ProductDetail {
 
   ProductDetail.fromJson(Map<String, dynamic> j)
       : product = Product.fromJson(j),
+        images = List<String>.from(j['images'] ?? const []),
         composition = j['composition'],
         lastSeen = _utc(j['last_seen']),
         verdict = Verdict.fromJson(j['verdict']),
@@ -159,13 +161,15 @@ class DealSummary {
   final int real;
   final int fake;
   final int stores;
+  final int newSales;
 
   DealSummary.fromJson(Map<String, dynamic> j)
       : products = j['products'],
         withDiscount = j['with_discount'],
         real = j['real'],
         fake = j['fake'],
-        stores = j['stores'] ?? 0;
+        stores = j['stores'] ?? 0,
+        newSales = j['new_sales'] ?? 0;
 }
 
 class Watch {
@@ -185,7 +189,7 @@ class Watch {
 
 class AlertItem {
   final int id;
-  final int productId;
+  final int? productId;
   final String kind;
   final String title;
   final String body;
@@ -206,12 +210,42 @@ class NotifySettings {
   bool anyDrop;
   bool sizeBack;
   bool onlyReal;
+  bool sales;
 
-  NotifySettings({required this.anyDrop, required this.sizeBack, required this.onlyReal});
+  NotifySettings({required this.anyDrop, required this.sizeBack, required this.onlyReal, this.sales = true});
 
   factory NotifySettings.fromJson(Map<String, dynamic> j) => NotifySettings(
-      anyDrop: j['notify_any_drop'], sizeBack: j['notify_size_back'], onlyReal: j['only_real']);
+      anyDrop: j['notify_any_drop'],
+      sizeBack: j['notify_size_back'],
+      onlyReal: j['only_real'],
+      sales: j['notify_sales'] ?? true);
+
+  NotifySettings copyWith({bool? anyDrop, bool? sizeBack, bool? onlyReal, bool? sales}) => NotifySettings(
+      anyDrop: anyDrop ?? this.anyDrop,
+      sizeBack: sizeBack ?? this.sizeBack,
+      onlyReal: onlyReal ?? this.onlyReal,
+      sales: sales ?? this.sales);
 
   Map<String, dynamic> toJson() =>
-      {'notify_any_drop': anyDrop, 'notify_size_back': sizeBack, 'only_real': onlyReal};
+      {'notify_any_drop': anyDrop, 'notify_size_back': sizeBack, 'only_real': onlyReal, 'notify_sales': sales};
+}
+
+class LiveSize {
+  final String name;
+  final bool inStock;
+  final bool soon;
+
+  LiveSize.fromJson(Map<String, dynamic> j)
+      : name = j['name'] ?? '',
+        inStock = j['in_stock'] ?? false,
+        soon = j['soon'] ?? false;
+}
+
+class LiveInfo {
+  final bool supported;
+  final List<LiveSize> sizes;
+
+  LiveInfo.fromJson(Map<String, dynamic> j)
+      : supported = j['supported'] ?? false,
+        sizes = ((j['sizes'] as List?) ?? const []).map((s) => LiveSize.fromJson(s)).toList();
 }

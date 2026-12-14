@@ -67,12 +67,16 @@ jobs:
             --build-name="$VERSION" --build-number="${{ github.run_number }}" \
             --dart-define=API_URL="$API_URL" --dart-define=APP_VERSION="$VERSION (${{ github.run_number }})"
 
-      - name: Archive (unsigned — signed for App Store at export)
+      - name: Archive (automatic signing with the API key)
         run: |
           xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Runner.xcarchive \
-            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath $HOME/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID \
             archive | xcbeautify
+          codesign -d --entitlements - build/Runner.xcarchive/Products/Applications/Runner.app 2>/dev/null | grep -A1 aps-environment || echo "::warning::push entitlement missing"
 
       - name: Upload to TestFlight
         run: |

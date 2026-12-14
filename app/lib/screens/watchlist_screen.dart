@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../models.dart';
+import '../push.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'product_screen.dart';
@@ -24,6 +25,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
   List<Watch> _watches = [];
   List<AlertItem> _alerts = [];
   NotifySettings? _settings;
+  String _push = 'unknown';
   Object? _error;
   bool _loading = true;
 
@@ -58,6 +60,8 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
         _settings = results[2] as NotifySettings;
       });
       if (_alertsTab) _markRead();
+      final st = await Push.instance.status();
+      if (mounted) setState(() => _push = st);
     } catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
@@ -194,23 +198,46 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: const Color(0xFFECECE7))),
           child: Column(children: [
+            if (Push.instance.supported && _push != 'granted')
+              ListTile(
+                leading: const Icon(Icons.notifications_off_outlined, color: K.orange),
+                title: const Text('Njoftimet në telefon janë të fikura', style: TextStyle(fontSize: 14)),
+                subtitle: Text(
+                    _push == 'denied'
+                        ? 'Lejoji te Cilësimet e iPhone → Kursim → Njoftimet.'
+                        : 'Lejoji që të të lajmërojmë edhe kur aplikacioni është i mbyllur.',
+                    style: const TextStyle(fontSize: 12)),
+                trailing: _push == 'denied'
+                    ? null
+                    : TextButton(
+                        onPressed: () async {
+                          await Push.instance.enable();
+                          final st = await Push.instance.status();
+                          if (mounted) setState(() => _push = st);
+                        },
+                        child: const Text('Lejo'),
+                      ),
+              ),
             SwitchListTile(
               title: const Text('Më njofto për çdo rënie çmimi', style: TextStyle(fontSize: 14)),
               value: _settings!.anyDrop,
-              onChanged: (v) => _saveSettings(
-                  NotifySettings(anyDrop: v, sizeBack: _settings!.sizeBack, onlyReal: _settings!.onlyReal)),
+              onChanged: (v) => _saveSettings(_settings!.copyWith(anyDrop: v)),
             ),
             SwitchListTile(
               title: const Text('Kur kthehet masa ime në stok', style: TextStyle(fontSize: 14)),
               value: _settings!.sizeBack,
-              onChanged: (v) => _saveSettings(
-                  NotifySettings(anyDrop: _settings!.anyDrop, sizeBack: v, onlyReal: _settings!.onlyReal)),
+              onChanged: (v) => _saveSettings(_settings!.copyWith(sizeBack: v)),
             ),
             SwitchListTile(
               title: const Text('Vetëm për zbritje reale', style: TextStyle(fontSize: 14)),
               value: _settings!.onlyReal,
-              onChanged: (v) => _saveSettings(
-                  NotifySettings(anyDrop: _settings!.anyDrop, sizeBack: _settings!.sizeBack, onlyReal: v)),
+              onChanged: (v) => _saveSettings(_settings!.copyWith(onlyReal: v)),
+            ),
+            SwitchListTile(
+              title: const Text('Kur nisin zbritjet e sezonit', style: TextStyle(fontSize: 14)),
+              subtitle: const Text('P.sh. "Filluan zbritjet te Zara"', style: TextStyle(fontSize: 12)),
+              value: _settings!.sales,
+              onChanged: (v) => _saveSettings(_settings!.copyWith(sales: v)),
             ),
           ]),
         ),
@@ -282,8 +309,10 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
               borderRadius: BorderRadius.circular(14), side: const BorderSide(color: Color(0xFFECECE7))),
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
-            onTap: () => Navigator.push(
-                context, MaterialPageRoute(builder: (_) => ProductScreen(productId: a.productId))),
+            onTap: a.productId == null
+                ? null
+                : () => Navigator.push(
+                    context, MaterialPageRoute(builder: (_) => ProductScreen(productId: a.productId!))),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -315,6 +344,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
   Color _alertColor(String kind) => switch (kind) {
         'target' || 'drop' => K.green,
         'fake_warning' => const Color(0xFFE8590C),
+        'sale_start' => const Color(0xFFE8590C),
         _ => K.blue,
       };
 

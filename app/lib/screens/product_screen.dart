@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api.dart';
 import '../models.dart';
 import '../prefs.dart';
+import '../push.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'compare_screen.dart';
@@ -21,6 +22,7 @@ class ProductScreen extends StatefulWidget {
 class _ProductScreenState extends State<ProductScreen> {
   final _api = Api.instance;
   ProductDetail? _d;
+  LiveInfo? _live;
   List<PricePoint> _history = [];
   int _days = 90;
   Object? _error;
@@ -43,6 +45,9 @@ class _ProductScreenState extends State<ProductScreen> {
           _history = h;
         });
       }
+      _api.live(widget.productId).then((l) {
+        if (mounted) setState(() => _live = l);
+      }).catchError((_) {});
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -76,6 +81,7 @@ class _ProductScreenState extends State<ProductScreen> {
     try {
       await _api.watch(p.id, targetPrice: result.$1, size: result.$2);
       setState(() => p.watched = true);
+      Push.instance.enable();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Do të të lajmërojmë kur bie nën ${eur(result.$1)}.')),
@@ -97,7 +103,6 @@ class _ProductScreenState extends State<ProductScreen> {
       body: CustomScrollView(
         slivers: [
           SliverAppBar(
-            expandedHeight: 320,
             pinned: true,
             backgroundColor: K.bg,
             leading: Padding(
@@ -123,7 +128,10 @@ class _ProductScreenState extends State<ProductScreen> {
                 ),
               ),
             ],
-            flexibleSpace: FlexibleSpaceBar(background: ProductImage(url: p.imageUrl)),
+            expandedHeight: 460,
+            flexibleSpace: FlexibleSpaceBar(
+              background: _Gallery(images: d.images.isEmpty ? [if (p.imageUrl != null) p.imageUrl!] : d.images),
+            ),
           ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
@@ -139,10 +147,8 @@ class _ProductScreenState extends State<ProductScreen> {
                   Text('−${p.shownDiscountPct!.round()}% sipas dyqanit',
                       style: const TextStyle(fontSize: 13, color: K.muted, fontWeight: FontWeight.w600)),
               ]),
-              if (p.sizesInStock.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text('Në stok: ${p.sizesInStock.join(' · ')}', style: const TextStyle(color: K.muted, fontSize: 13)),
-              ],
+              const SizedBox(height: 10),
+              _Sizes(live: _live, fallback: p.sizesInStock, mySize: Prefs.instance.mySize),
               const SizedBox(height: 14),
               _VerdictCard(verdict: d.verdict, price: p.price),
               if (d.bestAlternative != null) ...[
@@ -429,5 +435,95 @@ class _WatchSheetState extends State<_WatchSheet> {
         ),
       ]),
     );
+  }
+}
+
+
+class _Gallery extends StatefulWidget {
+  final List<String> images;
+  const _Gallery({required this.images});
+
+  @override
+  State<_Gallery> createState() => _GalleryState();
+}
+
+class _GalleryState extends State<_Gallery> {
+  int _page = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final imgs = widget.images;
+    if (imgs.isEmpty) return const ProductImage(url: null);
+    return Stack(fit: StackFit.expand, children: [
+      PageView.builder(
+        itemCount: imgs.length,
+        onPageChanged: (i) => setState(() => _page = i),
+        itemBuilder: (_, i) => ProductImage(url: imgs[i]),
+      ),
+      if (imgs.length > 1)
+        Positioned(
+          bottom: 14,
+          left: 0,
+          right: 0,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            for (var i = 0; i < imgs.length; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: i == _page ? 18 : 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: i == _page ? 1 : 0.6),
+                  borderRadius: BorderRadius.circular(3),
+                  boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 3)],
+                ),
+              ),
+          ]),
+        ),
+    ]);
+  }
+}
+
+class _Sizes extends StatelessWidget {
+  final LiveInfo? live;
+  final List<String> fallback;
+  final String? mySize;
+  const _Sizes({required this.live, required this.fallback, this.mySize});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = live;
+    if (l == null) {
+      if (fallback.isEmpty) return const SizedBox.shrink();
+      return Text('Në stok: ${fallback.join(' · ')}', style: const TextStyle(color: K.muted, fontSize: 13));
+    }
+    if (!l.supported || l.sizes.isEmpty) {
+      if (fallback.isEmpty) return const SizedBox.shrink();
+      return Text('Në stok: ${fallback.join(' · ')}', style: const TextStyle(color: K.muted, fontSize: 13));
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Masat tani në dyqan', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final s in l.sizes)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: s.inStock ? (s.name == mySize ? K.greenSoft : Colors.white) : K.chip,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: s.name == mySize ? K.green : const Color(0xFFE4E4DF)),
+            ),
+            child: Text(
+              s.soon && !s.inStock ? '${s.name} · së shpejti' : s.name,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: s.inStock ? K.ink : K.muted,
+                decoration: s.inStock || s.soon ? null : TextDecoration.lineThrough,
+              ),
+            ),
+          ),
+      ]),
+    ]);
   }
 }

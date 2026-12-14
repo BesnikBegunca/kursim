@@ -1,0 +1,47 @@
+name: iOS screenshots (App Store)
+
+# Actions → "iOS screenshots (App Store)" → Run workflow. Download "app-store-screenshots" from the run.
+on:
+  workflow_dispatch:
+
+jobs:
+  screenshots:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate iOS project
+        run: bash tool/setup_platforms.sh
+      - name: Boot a 6.9-inch iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          c=[x for k,v in d.items() if 'iOS' in k for x in v if 'Pro Max' in x['name']]
+          c.sort(key=lambda x:x['name'])
+          print(c[-1]['udid'])")
+          echo "SIM_UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 \
+            --cellularMode active --cellularBars 4 --wifiBars 3 --dataNetwork wifi
+          xcrun simctl list devices | grep "$UDID"
+      - name: Take screenshots
+        run: |
+          flutter drive -d "$SIM_UDID" \
+            --driver=test_driver/integration_test.dart \
+            --target=integration_test/screenshots_test.dart \
+            --dart-define=SCREENSHOTS=true --dart-define=API_URL="${{ vars.API_URL }}"
+          ls -la screenshots
+          sips -g pixelWidth -g pixelHeight screenshots/*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-store-screenshots
+          path: app/screenshots/*.png

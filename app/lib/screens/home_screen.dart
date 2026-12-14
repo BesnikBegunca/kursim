@@ -149,6 +149,10 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
               sliver: SliverList.list(children: [
                 if (_summary != null) _summaryCard(_summary!),
+                if (_summary != null && _summary!.newSales > 0 && _deal != 'new_sale') ...[
+                  const SizedBox(height: 10),
+                  _newSalesBanner(_summary!.newSales),
+                ],
                 const SizedBox(height: 8),
                 _sectionHeader(),
               ]),
@@ -189,7 +193,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ? 'Asnjë produkt në dyqanet e tua të preferuara për këtë filtër. Ndrysho dyqanet te Profili.'
               : (_deal == 'any'
                   ? 'Asnjë produkt për këtë kërkim.'
-                  : 'Asnjë zbritje për këtë kërkim tani. Provo "Të gjitha".'),
+                  : (_deal == 'new_sale'
+                      ? 'Asnjë produkt nuk u ul në 48 orët e fundit. Zbritjet e sezonit nisin zakonisht pas Krishtlindjeve.'
+                      : 'Asnjë zbritje për këtë kërkim tani. Provo "Të gjitha".')),
           textAlign: TextAlign.center,
           style: const TextStyle(color: K.muted),
         ),
@@ -342,6 +348,30 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _newSalesBanner(int n) => Material(
+        color: K.orangeSoft,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () {
+            setState(() => _deal = 'new_sale');
+            _refresh();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(children: [
+              const Icon(Icons.local_fire_department_outlined, color: K.orange),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('${_fmt(n)} produkte sapo u ulën (48 orët e fundit)',
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: K.orange)),
+              ),
+              const Icon(Icons.chevron_right, color: K.orange),
+            ]),
+          ),
+        ),
+      );
+
   String _fmt(int n) {
     final str = n.toString();
     final buf = StringBuffer();
@@ -352,7 +382,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return buf.toString();
   }
 
-  Widget _sectionHeader() => Row(
+  Widget _sectionHeader() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(
         children: [
           Expanded(
             child: Align(
@@ -375,14 +406,20 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-          Segmented<String>(
-            options: const [('any', 'Të gjitha'), ('discounted', 'Zbritje'), ('real', 'Reale')],
+        ],
+      ),
+        const SizedBox(height: 6),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Segmented<String>(
+            options: const [('any', 'Të gjitha'), ('new_sale', 'Të reja'), ('discounted', 'Zbritje'), ('real', 'Reale')],
             value: _deal,
             onChanged: (v) {
               setState(() => _deal = v);
               _refresh();
             },
           ),
-        ],
-      );
+        ),
+        const SizedBox(height: 8),
+      ]);
 }

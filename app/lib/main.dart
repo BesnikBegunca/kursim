@@ -6,6 +6,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api.dart';
 import 'prefs.dart';
+import 'push.dart';
+import 'screens/product_screen.dart';
 import 'screens/compare_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/onboarding_screen.dart';
@@ -53,6 +55,7 @@ class _RootState extends State<Root> {
     if (!Prefs.instance.onboarded) {
       return OnboardingScreen(onDone: () async {
         await Prefs.instance.setOnboarded();
+        Push.instance.enable(); // iOS asks for permission once
         if (mounted) setState(() {});
       });
     }
@@ -80,6 +83,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     Api.instance.registerDevice().ignore();
     _checkAlerts();
+    Push.instance.onOpen = _openFromPush;
+    Push.instance.start().then((data) {
+      if (data != null) _openFromPush(data);
+    });
     // Until push notifications are set up, check for new alerts while the app is open.
     _poll = Timer.periodic(const Duration(minutes: 5), (_) => _checkAlerts());
   }
@@ -94,6 +101,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _checkAlerts();
+  }
+
+  void _openFromPush(Map<String, String> data) {
+    final id = int.tryParse(data['product_id'] ?? '');
+    if (!mounted) return;
+    if (id != null) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductScreen(productId: id)));
+    } else {
+      setState(() {
+        _tab = 2;
+        _openAlerts = true;
+        _watchRefresh++;
+      });
+    }
+    _checkAlerts();
   }
 
   Future<void> _checkAlerts() async {

@@ -68,6 +68,87 @@ dbg.write_text("""<manifest xmlns:android="http://schemas.android.com/apk/res/an
     <application android:usesCleartextTraffic="true"/>
 </manifest>
 """)
+# ---------- iOS push notifications ----------
+ad = pathlib.Path("ios/Runner/AppDelegate.swift")
+code = ad.read_text()
+if "KursimPushPlugin" not in code:
+    m = re.search(r"GeneratedPluginRegistrant\.register\(with: ([^)]+)\)", code)
+    if not m:
+        raise SystemExit("AppDelegate.swift: plugin registration line not found")
+    reg = m.group(1)
+    code = code.replace(m.group(0), m.group(0) +
+        f'\n    KursimPushPlugin.register(with: {reg}.registrar(forPlugin: "KursimPushPlugin")!)', 1)
+    code = code.replace("import UIKit", "import UIKit\nimport UserNotifications", 1)
+    code += pathlib.Path("ios_native/KursimPush.swift").read_text()
+    ad.write_text(code)
+
+ent = pathlib.Path("ios/Runner/Runner.entitlements")
+ent.write_text('''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>aps-environment</key><string>development</string>
+</dict></plist>
+''')
+pbx = pbx_p.read_text()
+if "CODE_SIGN_ENTITLEMENTS" not in pbx:
+    pbx = re.sub(r"(\n(\s*)PRODUCT_BUNDLE_IDENTIFIER = com\.besnikbegunca\.kursim;)",
+                 r"\n\2CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;\1", pbx)
+    pbx_p.write_text(pbx)
+# ---------- Android release signing (android/key.properties, written by CI) ----------
+for gradle in [pathlib.Path("android/app/build.gradle.kts"), pathlib.Path("android/app/build.gradle")]:
+    if not gradle.exists():
+        continue
+    g = gradle.read_text()
+    if "key.properties" in g:
+        break
+    if gradle.suffix == ".kts":
+        g = "import java.util.Properties\nimport java.io.FileInputStream\n\n" + g
+        g = g.replace("android {", '''val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
+android {''', 1)
+        g = g.replace("    buildTypes {", '''    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+                storeFile = file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+            }
+        }
+    }
+
+    buildTypes {''', 1)
+        g = g.replace('signingConfig = signingConfigs.getByName("debug")',
+                      'signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") '
+                      'else signingConfigs.getByName("debug")')
+    else:
+        g = g.replace("android {", '''def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
+android {''', 1)
+        g = g.replace("    buildTypes {", '''    signingConfigs {
+        release {
+            keyAlias keystoreProperties['keyAlias']
+            keyPassword keystoreProperties['keyPassword']
+            storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
+            storePassword keystoreProperties['storePassword']
+        }
+    }
+
+    buildTypes {''', 1)
+        g = g.replace("signingConfig = signingConfigs.debug",
+                      "signingConfig = keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug")
+        g = g.replace("signingConfig signingConfigs.debug",
+                      "signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug")
+    gradle.write_text(g)
+    break
 print("platform settings applied")
 PY
 
