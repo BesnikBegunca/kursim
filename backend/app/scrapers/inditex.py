@@ -67,13 +67,16 @@ class ZaraScraper(BaseScraper):
         old = cents(col.get("oldPrice") or c.get("oldPrice") or col.get("originalPrice"))
         seo = c.get("seo") or {}
         url = f"{base}/{seo.get('keyword', 'product')}-p{seo.get('seoProductId', c.get('id'))}.html"
-        img = None
+        images = []
         for m in (col.get("xmedia") or c.get("xmedia") or []):
             if m.get("type") == "image":
-                img = (m.get("url") or "").replace("{width}", "750") or \
-                      (m.get("extraInfo") or {}).get("deliveryUrl")
-                if img:
-                    break
+                u = (m.get("url") or "").replace("{width}", "750") or \
+                    (m.get("extraInfo") or {}).get("deliveryUrl")
+                if u and u not in images:
+                    images.append(u)
+            if len(images) >= 6:
+                break
+        img = images[0] if images else None
         name = (c.get("name") or "").strip().capitalize()
         return ScrapedProduct(
             external_id=str(c.get("id")),
@@ -82,10 +85,21 @@ class ZaraScraper(BaseScraper):
             price=price,
             original_price=old if old and old > price else None,
             image_url=img,
+            images=images or None,
             color=col.get("name"),
             gender=guess_gender(c.get("sectionName"), section),
             category=guess_category(name, c.get("familyName"), c.get("subfamilyName"), path),
         )
+
+
+    def live(self, external_id: str, url: str) -> dict | None:
+        data = self.get_json(url.split("?")[0], params={"ajax": "true"})
+        prod = data.get("product") or {}
+        colors = (prod.get("detail") or {}).get("colors") or []
+        col = next((c for c in colors if str(c.get("productId")) == str(external_id)), colors[0] if colors else {})
+        sizes = [{"name": s.get("name"), "in_stock": s.get("availability") == "in_stock",
+                  "soon": s.get("availability") == "coming_soon"} for s in col.get("sizes") or []]
+        return {"sizes": sizes}
 
 
 class ItxRestScraper(BaseScraper):
@@ -165,17 +179,17 @@ class ItxRestScraper(BaseScraper):
         if not price:
             return None
 
-        img = None
+        images: list[str] = []
         for xm in detail.get("xmedia") or []:
             for item in xm.get("xmediaItems") or []:
                 for m in item.get("medias") or []:
-                    img = (m.get("extraInfo") or {}).get("deliveryUrl")
-                    if img:
-                        break
-                if img:
-                    break
-            if img:
-                break
+                    u = (m.get("extraInfo") or {}).get("deliveryUrl")
+                    if u and u not in images and not u.split("?")[0].endswith((".mp4", ".m3u8")):
+                        images.append(u)
+            if images:
+                break  # first colour only
+        images = images[:6]
+        img = images[0] if images else None
 
         name = (prod.get("nameEn") or prod.get("name") or "").strip()
         local_name = (prod.get("name") or name).strip()
@@ -194,9 +208,27 @@ class ItxRestScraper(BaseScraper):
             price=price,
             original_price=old if old and old > price else None,
             image_url=img,
+            images=images or None,
             color=col.get("name"),
             composition=composition,
             gender=guess_gender(prod.get("sectionNameEN"), path),
             category=guess_category(name, family, subfamily, path),
             sizes_in_stock=[s for s in in_stock if s],
         )
+
+    def live(self, external_id: str, url: str) -> dict | None:
+        o = self.options
+        host, store, catalog = o["host"].rstrip("/"), o["store_id"], o.get("catalog_id", 1)
+        d = self.get_json(f"{host}/itxrest/3/catalog/store/{store}/{catalog}/productsArray",
+                          params={"languageId": o.get("language_id", -1), "appId": 1, "productIds": external_id})
+        prods = d.get("products") or []
+        if not prods:
+            return {"sizes": []}
+        prod = prods[0]
+        s0 = (prod.get("bundleProductSummaries") or [prod])[0]
+        col = ((s0.get("detail") or {}).get("colors") or [{}])[0]
+        sizes = [{"name": s.get("name"),
+                  "in_stock": bool(s.get("isBuyable", True)) and s.get("visibilityValue", "SHOW") == "SHOW",
+                  "soon": s.get("visibilityValue") == "COMING_SOON" or s.get("backSoon") == "1"}
+                 for s in col.get("sizes") or []]
+        return {"sizes": sizes}

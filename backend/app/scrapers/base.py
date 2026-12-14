@@ -99,6 +99,7 @@ class ScrapedProduct:
     gender: str | None = None
     category: str | None = None
     sizes_in_stock: list[str] | None = None
+    images: list[str] | None = None
     # Only the demo scraper fills this (backfilled history for testing).
     history: list[tuple[datetime, float, float | None]] = field(default_factory=list)
 
@@ -162,6 +163,10 @@ class BaseScraper:
 
     def scrape(self) -> Iterator[ScrapedProduct]:
         raise NotImplementedError
+
+    def live(self, external_id: str, url: str) -> dict | None:
+        """Fresh sizes/stock for one product, fetched when someone opens it. None = not supported."""
+        return None
 
     def close(self) -> None:
         try:

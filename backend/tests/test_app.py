@@ -135,3 +135,20 @@ def test_end_to_end():
                                          "only_real": True}, headers=H)
     assert st.status_code == 200
     assert c.delete(f"/watches/{zara['id']}", headers=H).json()["ok"]
+
+
+def test_sale_start_and_push_settings():
+    from app.ingest import maybe_announce_sale
+    from app.models import Alert, Device, Store
+    c = TestClient(app)
+    r = c.post("/device", json={"push_token": "abc", "platform": "ios"}, headers={"X-Device-Id": "sale-dev"})
+    assert r.json()["notify_sales"] is True
+    with SessionLocal() as db:
+        store = db.query(Store).filter_by(slug="zara").one()
+        maybe_announce_sale(db, store, 100, datetime(2026, 12, 26))
+        assert db.query(Alert).filter_by(device_id="sale-dev", kind="sale_start").count() == 1
+        maybe_announce_sale(db, store, 100, datetime(2026, 12, 27))   # not twice in 20 days
+        assert db.query(Alert).filter_by(device_id="sale-dev", kind="sale_start").count() == 1
+    assert c.get("/products?deal=new_sale").status_code == 200
+    assert c.get("/summary").json()["new_sales"] >= 0
+    assert c.get("/alerts", headers={"X-Device-Id": "sale-dev"}).json()[0]["product_id"] is None

@@ -53,8 +53,22 @@ def check_watches(session: Session, changes: list[tuple[Product, dict]]) -> list
         for a in new:
             a.device_id, a.product_id = device.id, p.id
             session.add(a)
-            send_push(device.push_token, a.title, a.body, {"product_id": str(p.id)})
+            send_push(device, a.title, a.body, {"product_id": p.id})
         if any(a.kind in ("target", "drop") for a in new):
             w.last_notified_price = p.price
         created.extend(new)
     return created
+
+
+def broadcast_sale_start(session: Session, store, count: int) -> int:
+    """Tell everyone who wants it that a store's season sale has started."""
+    title = f"Filluan zbritjet te {store.name}!"
+    body = f"{count} produkte sapo u ulën. Shiko cilat janë zbritje reale."
+    sent = 0
+    devices = session.scalars(select(Device).where(Device.notify_sales.is_not(False))).all()
+    for d in devices:
+        session.add(Alert(device_id=d.id, product_id=None, kind="sale_start", title=title, body=body))
+        if send_push(d, title, body, {"store": store.slug}):
+            sent += 1
+    session.commit()
+    return sent

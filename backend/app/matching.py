@@ -94,3 +94,26 @@ def score(a: Product, b: Product) -> int:
     s += 0.10 * (lo / hi) if hi else 0
 
     return max(0, min(100, round(s * 100)))
+
+
+def image_similarity(a: bytes | None, b: bytes | None) -> float | None:
+    """Cosine similarity of two stored image embeddings (None if either is missing)."""
+    if not a or not b:
+        return None
+    import numpy as np
+
+    va = np.frombuffer(a, dtype=np.float16).astype(np.float32)
+    vb = np.frombuffer(b, dtype=np.float16).astype(np.float32)
+    if va.shape != vb.shape:
+        return None
+    return float(np.dot(va, vb))
+
+
+def blend_with_image(text_score: int, a: bytes | None, b: bytes | None) -> int:
+    """Mix the text score with how alike the photos look. CLIP photo pairs of the same kind of
+    garment sit around 0.75-0.85; near-identical products above 0.9."""
+    sim = image_similarity(a, b)
+    if sim is None or text_score == 0:
+        return text_score
+    img_score = max(0.0, min(1.0, (sim - 0.70) / 0.25)) * 100
+    return round(0.45 * text_score + 0.55 * img_score)

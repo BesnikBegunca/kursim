@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy import (
-    JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+    JSON, LargeBinary, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -22,6 +22,7 @@ class Store(Base):
     currency: Mapped[str] = mapped_column(String(3), default="EUR")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     last_scraped_at: Mapped[datetime | None] = mapped_column(DateTime)
+    sale_announced_at: Mapped[datetime | None] = mapped_column(DateTime)  # last "sale started" push
 
     products: Mapped[list["Product"]] = relationship(back_populates="store")
 
@@ -44,6 +45,9 @@ class Product(Base):
     composition: Mapped[str | None] = mapped_column(Text)
     image_url: Mapped[str | None] = mapped_column(String(500))
     sizes_in_stock: Mapped[list | None] = mapped_column(JSON)
+    images: Mapped[list | None] = mapped_column(JSON)              # gallery (first = image_url)
+    sale_since: Mapped[datetime | None] = mapped_column(DateTime)  # when the store's crossed-out price appeared
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary)   # image embedding (float16) for visual matching
 
     price: Mapped[float] = mapped_column(Float)                  # what you pay today
     original_price: Mapped[float | None] = mapped_column(Float)  # crossed-out price shown by the store
@@ -91,6 +95,8 @@ class Device(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     push_token: Mapped[str | None] = mapped_column(String(300))
+    platform: Mapped[str | None] = mapped_column(String(10))       # ios | android
+    notify_sales: Mapped[bool] = mapped_column(Boolean, default=True)  # "sale started at Zara" pushes
     notify_any_drop: Mapped[bool] = mapped_column(Boolean, default=True)
     notify_size_back: Mapped[bool] = mapped_column(Boolean, default=True)
     only_real: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -117,7 +123,7 @@ class Alert(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id"), index=True)
-    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"), nullable=True)
     kind: Mapped[str] = mapped_column(String(20))  # target | drop | size_back | fake_warning | cheaper_elsewhere
     title: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(String(500))

@@ -26,8 +26,22 @@ class Settings(BaseSettings):
     history_window_days: int = 90
     min_history_days: int = 14
 
-    # Push notifications (optional). Path to a Firebase service-account JSON.
+    # Push notifications (optional). Path to a Firebase service-account JSON (Android).
     firebase_credentials: str | None = None
+
+    # Apple Push Notification service (iOS). The .p8 key's text, its Key ID, your Team ID.
+    apns_key: str | None = None
+    apns_key_id: str | None = None
+    apns_team_id: str | None = None
+    apns_topic: str = "com.besnikbegunca.kursim"
+    apns_sandbox: bool = False  # TestFlight and App Store builds use production
+
+    # "Sale started" push: at least this many products must go on sale in one scrape.
+    sale_start_min_products: int = 40
+
+    # Visual matching with image embeddings (runs in a separate process after each scrape).
+    image_matching: bool = False
+    embed_batch_limit: int = 4000  # new products embedded per run
 
     @property
     def sqlalchemy_url(self) -> str:

@@ -63,7 +63,7 @@ def upsert(session: Session, store: Store, sp: ScrapedProduct, now: datetime) ->
     """Returns the product and what changed (for alerts)."""
     p = session.scalar(select(Product).where(Product.store_id == store.id,
                                              Product.external_id == sp.external_id))
-    change = {"new": False, "old_price": None, "old_sizes": None}
+    change = {"new": False, "old_price": None, "old_sizes": None, "sale_started": False}
     if not p:
         p = Product(store_id=store.id, external_id=sp.external_id, first_seen=now,
                     url=sp.url, name=sp.name, price=sp.price)
@@ -75,8 +75,17 @@ def upsert(session: Session, store: Store, sp: ScrapedProduct, now: datetime) ->
         change["old_price"], change["old_sizes"] = p.price, p.sizes_in_stock
 
     p.url, p.name = sp.url[:500], sp.name[:255]
+    was_on_sale = (not change["new"]) and bool(p.original_price and p.original_price > p.price)
     p.price, p.original_price, p.currency = sp.price, sp.original_price, sp.currency
+    on_sale_now = bool(sp.original_price and sp.original_price > sp.price)
+    if on_sale_now and (not was_on_sale or not p.sale_since):
+        p.sale_since = now
+        change["sale_started"] = True
+    elif not on_sale_now:
+        p.sale_since = None
     p.image_url = (sp.image_url or p.image_url or None)
+    if sp.images:
+        p.images = [u[:500] for u in sp.images]
     if p.image_url:
         p.image_url = p.image_url[:500]
     p.color = (sp.color or p.color or None)
@@ -100,6 +109,7 @@ def run_store(slug: str, cfg: dict, now: datetime) -> int | str:
     scraper = SCRAPERS[opts.pop("type")](slug, opts)
     seen_ids: set[int] = set()
     changes = []
+    sale_starts = 0
     with SessionLocal() as session:
         store = session.scalar(select(Store).where(Store.slug == slug))
         try:
@@ -113,6 +123,8 @@ def run_store(slug: str, cfg: dict, now: datetime) -> int | str:
                     log.exception("%s: could not save %s", slug, sp.external_id)
                     continue
                 seen_ids.add(p.id)
+                if change["sale_started"] and not change["new"]:
+                    sale_starts += 1
                 if not change["new"]:
                     changes.append((p, change))
                 if len(seen_ids) % COMMIT_EVERY == 0:
@@ -135,9 +147,24 @@ def run_store(slug: str, cfg: dict, now: datetime) -> int | str:
             store.last_scraped_at = now
             check_watches(session, changes)
             session.commit()
+            maybe_announce_sale(session, store, sale_starts, now)
     log.info("%s: done, %d products in %.0fs (%d requests, %d errors)", slug, len(seen_ids),
              time.monotonic() - started, scraper.requests, scraper.errors)
     return len(seen_ids)
+
+
+def maybe_announce_sale(session: Session, store: Store, sale_starts: int, now: datetime) -> None:
+    """Many products went on sale in one scrape: the store's season sale has started."""
+    if sale_starts < settings.sale_start_min_products:
+        return
+    if store.sale_announced_at and store.sale_announced_at > now - timedelta(days=20):
+        return
+    from .alerts import broadcast_sale_start
+
+    sent = broadcast_sale_start(session, store, sale_starts)
+    store.sale_announced_at = now
+    session.commit()
+    log.info("%s: sale started (%d products) — announced to %d devices", store.slug, sale_starts, sent)
 
 
 def run_all(only: str | None = None) -> dict[str, int | str]:
@@ -161,6 +188,8 @@ def run_all(only: str | None = None) -> dict[str, int | str]:
                     log.exception("store %s crashed", slug)
                     results[slug] = f"error: {e}"
         log.info("scrape finished: %s", results)
+        if settings.image_matching:
+            _run_embedder()
         return results
     finally:
         _run_lock.release()
@@ -171,3 +200,14 @@ def run_all_in_background(only: str | None = None) -> bool:
         return False
     threading.Thread(target=run_all, args=(only,), daemon=True, name="scrape").start()
     return True
+
+
+def _run_embedder() -> None:
+    """Image embeddings run in their own process so the model's memory is freed afterwards."""
+    import subprocess
+    import sys
+
+    try:
+        subprocess.run([sys.executable, "-m", "app.embed"], timeout=3 * 3600, check=False)
+    except Exception:
+        log.exception("embedder failed")

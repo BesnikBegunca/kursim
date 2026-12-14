@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -98,8 +99,9 @@ def alternatives(session: Session, p: Product, min_score: int = 60, limit: int =
     if p.category:
         q = q.where(Product.category == p.category)
     scored = []
-    for other in session.scalars(q.limit(500)):
+    for other in session.scalars(q.limit(800)):
         s = matching.score(p, other)
+        s = matching.blend_with_image(s, p.embedding, other.embedding)
         if s >= min_score:
             scored.append((other, s))
     scored.sort(key=lambda t: (-t[1], t[0].price))
@@ -144,6 +146,7 @@ def summary(session: DB):
         real=session.scalar(active.where(Product.deal_kind.in_(["real", "lowest"]))) or 0,
         fake=session.scalar(active.where(Product.deal_kind == "fake")) or 0,
         stores=session.scalar(select(func.count()).select_from(Store).where(Store.enabled)) or 0,
+        new_sales=session.scalar(active.where(Product.sale_since >= utcnow() - timedelta(hours=48))) or 0,
     )
 
 
@@ -154,7 +157,7 @@ def products(
     store: str | None = None,
     stores: str | None = None,          # comma list, e.g. "zara,mango" (the user's favourite stores)
     category: str | None = None,
-    deal: Literal["any", "discounted", "real", "fake", "lowest"] = "discounted",
+    deal: Literal["any", "discounted", "real", "fake", "lowest", "new_sale"] = "discounted",
     sort: Literal["best", "price", "discount", "newest"] = "best",
     limit: int = Query(30, le=100),
     offset: int = 0,
@@ -177,8 +180,12 @@ def products(
         stmt = stmt.where(Product.deal_kind.in_(["real", "lowest"]))
     elif deal in ("fake", "lowest"):
         stmt = stmt.where(Product.deal_kind == deal)
+    elif deal == "new_sale":  # went on sale in the last 48 hours
+        stmt = stmt.where(Product.sale_since >= utcnow() - timedelta(hours=48))
 
-    if sort == "price":
+    if deal == "new_sale" and sort == "best":
+        stmt = stmt.order_by(Product.sale_since.desc(), Product.id)
+    elif sort == "price":
         stmt = stmt.order_by(Product.price)
     elif sort == "newest":
         stmt = stmt.order_by(Product.first_seen.desc())
@@ -207,7 +214,8 @@ def product_detail(pid: int, session: DB, did: DeviceId):
         best = schemas.Alternative(product=card(o), score=s, difference=round(o.price - p.price, 2))
     base = card(p, watched_ids(session, did)).model_dump()
     return schemas.ProductDetail(
-        **base, composition=p.composition, category=p.category, last_seen=p.last_seen,
+        **base, images=p.images or ([p.image_url] if p.image_url else []), sale_since=p.sale_since,
+        composition=p.composition, category=p.category, last_seen=p.last_seen,
         verdict=schemas.VerdictOut(
             kind=v.kind, reason=v.reason, usual_price=v.usual_price, min_price=v.min_price,
             max_price=v.max_price, median_price=v.median_price, inflated_from=v.inflated_from,
@@ -255,16 +263,18 @@ def compare(pid: int, session: DB, did: DeviceId, min_score: int = Query(60, ge=
 def register_device(body: schemas.DeviceIn, session: DB, did: DeviceId):
     d = get_or_create_device(session, did)
     if body.push_token:
-        d.push_token = body.push_token
+        d.push_token = body.push_token[:300]
+        d.platform = body.platform or d.platform or "ios"
     session.commit()
     return schemas.SettingsIO(notify_any_drop=d.notify_any_drop, notify_size_back=d.notify_size_back,
-                              only_real=d.only_real)
+                              only_real=d.only_real, notify_sales=d.notify_sales is not False)
 
 
 @app.put("/device/settings", response_model=schemas.SettingsIO)
 def update_settings(body: schemas.SettingsIO, session: DB, did: DeviceId):
     d = get_or_create_device(session, did)
     d.notify_any_drop, d.notify_size_back, d.only_real = body.notify_any_drop, body.notify_size_back, body.only_real
+    d.notify_sales = body.notify_sales
     session.commit()
     return body
 
@@ -327,6 +337,43 @@ def mark_alerts_read(session: DB, did: DeviceId):
     return {"ok": True}
 
 
+_live_cache: dict[int, tuple[float, schemas.LiveOut]] = {}
+
+
+@app.get("/products/{pid}/live", response_model=schemas.LiveOut)
+def live(pid: int, session: DB):
+    """Fresh sizes/stock straight from the store, for the product page."""
+    import time
+
+    hit = _live_cache.get(pid)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    p = _product(session, pid)
+    from .ingest import load_store_config
+    from .scrapers import SCRAPERS
+
+    cfg = next((c for c in load_store_config() if c["slug"] == p.store.slug), None)
+    out = schemas.LiveOut(supported=False)
+    if cfg and cfg.get("use_real") and cfg.get("real"):
+        opts = dict(cfg["real"])
+        opts["delay"] = 0
+        scraper = SCRAPERS[opts.pop("type")](p.store.slug, opts)
+        try:
+            data = scraper.live(p.external_id, p.url)
+            if data is not None:
+                out = schemas.LiveOut(supported=True, sizes=[schemas.LiveSize(**s) for s in data.get("sizes", [])])
+                in_stock = [s.name for s in out.sizes if s.in_stock and s.name]
+                if in_stock != (p.sizes_in_stock or []):
+                    p.sizes_in_stock = in_stock
+                    session.commit()
+        except Exception as e:
+            log.warning("live %s: %s", pid, e)
+        finally:
+            scraper.close()
+    _live_cache[pid] = (time.time(), out)
+    return out
+
+
 @app.post("/admin/scrape")
 def trigger_scrape(x_admin_key: Annotated[str | None, Header()] = None, store: str | None = None):
     import os
@@ -338,3 +385,18 @@ def trigger_scrape(x_admin_key: Annotated[str | None, Header()] = None, store: s
 
     started = run_all_in_background(store)
     return {"started": started, "note": "running in background; see logs" if started else "already running"}
+
+
+# ---------- public pages (App Store needs a privacy policy and a support URL) ----------
+
+from .pages import PRIVACY_HTML, SUPPORT_HTML  # noqa: E402
+
+
+@app.get("/privacy", response_class=HTMLResponse, include_in_schema=False)
+def privacy_page():
+    return PRIVACY_HTML
+
+
+@app.get("/support", response_class=HTMLResponse, include_in_schema=False)
+def support_page():
+    return SUPPORT_HTML

@@ -48,3 +48,9 @@ stores:
     website: https://shop.mango.com/xk/en
     use_real: true
     real: {type: mango, sitemap_locale: en-al, country_iso: XK, site_path: /xk/en/, delay: 0.25, referer: "https://shop.mango.com/"}
+
+  - slug: zarahome
+    name: Zara Home
+    website: https://www.zarahome.com/xk/
+    use_real: true
+    real: {type: itxrest, host: "https://www.zarahome.com", store_id: 85009995, catalog_id: 80290000, country: xk, delay: 0.8}

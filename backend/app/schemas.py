@@ -48,6 +48,8 @@ class Alternative(BaseModel):
 
 
 class ProductDetail(ProductCard):
+    images: list[str] = []
+    sale_since: datetime | None = None
     composition: str | None
     category: str | None
     last_seen: datetime
@@ -78,16 +80,19 @@ class Summary(BaseModel):
     real: int
     fake: int
     stores: int
+    new_sales: int = 0
 
 
 class DeviceIn(BaseModel):
     push_token: str | None = None
+    platform: str | None = None  # ios | android
 
 
 class SettingsIO(BaseModel):
     notify_any_drop: bool
     notify_size_back: bool
     only_real: bool
+    notify_sales: bool = True
 
 
 class WatchIn(BaseModel):
@@ -104,11 +109,22 @@ class WatchOut(BaseModel):
     reached: bool
 
 
+class LiveSize(BaseModel):
+    name: str | None
+    in_stock: bool
+    soon: bool = False
+
+
+class LiveOut(BaseModel):
+    supported: bool
+    sizes: list[LiveSize] = []
+
+
 class AlertOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    product_id: int
+    product_id: int | None
     kind: str
     title: str
     body: str

@@ -27,3 +27,6 @@ def init_db() -> None:
     from . import models  # noqa: F401  (register tables)
 
     Base.metadata.create_all(engine)
+    from . import migrations
+
+    migrations.run()

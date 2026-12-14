@@ -56,3 +56,24 @@ def test_guessers():
     assert guess_category("Hooded sweatshirt") == "sweatshirt"
     assert guess_category("Wool coat") == "coat"
     assert guess_gender("/MAN/Shirts") == "men" and guess_gender("kids/girls") == "kids"
+
+
+def test_image_blend():
+    import numpy as np
+    from app.embed import to_bytes
+    from app.matching import blend_with_image
+
+    a = to_bytes(np.array([1.0, 0.0, 0.0]))
+    b = to_bytes(np.array([0.99, 0.05, 0.0]))
+    c = to_bytes(np.array([0.0, 1.0, 0.0]))
+    assert blend_with_image(80, a, b) > 80          # same picture boosts
+    assert blend_with_image(80, a, c) < 50          # different picture lowers
+    assert blend_with_image(80, None, b) == 80      # no picture: text only
+
+
+def test_pages_and_live(tmp_path):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    assert "privatësisë" in c.get("/privacy").text
+    assert "Ndihmë" in c.get("/support").text

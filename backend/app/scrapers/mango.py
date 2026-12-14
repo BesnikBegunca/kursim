@@ -61,6 +61,7 @@ class MangoScraper(BaseScraper):
                 m = PRODUCT_RE.search(loc)
                 if m and m["ref"] not in products:
                     products[m["ref"]] = {**m.groupdict(), "loc": loc}
+        images = self._images(index, locale)
         refs = list(products)
         limit = int(o.get("max_products") or 0)
         if limit:
@@ -94,7 +95,27 @@ class MangoScraper(BaseScraper):
                 price=price,
                 original_price=_find_original(entry, price),
                 currency=default.get("currency", "EUR") if isinstance(default, dict) else "EUR",
-                image_url=f"https://media.mango.com/is/image/punto/{ref}-{color}-002?wid=750",
+                image_url=(images.get(ref) or [f"https://media.mango.com/is/image/punto/{ref}-{color}-002"])[0] + "?wid=750",
+                images=[u + "?wid=750" for u in images.get(ref, [])[:6]] or None,
                 gender=guess_gender(info["path"].split("/")[0]),
                 category=guess_category(name, path),
             )
+
+    def _images(self, index: str, locale: str) -> dict[str, list[str]]:
+        """ref -> picture URLs, from Mango's image sitemaps (front picture first)."""
+        out: dict[str, list[str]] = {}
+        for sm in [u for u in LOC_RE.findall(index) if f"sitemap-images_{locale}" in u]:
+            try:
+                xml = self.get_text(sm)
+            except RuntimeError:
+                continue
+            for block in xml.split("<url>")[1:]:
+                m = PRODUCT_RE.search((LOC_RE.findall(block) or [""])[0])
+                if not m or m["ref"] in out:
+                    continue
+                pics = re.findall(r"<image:loc>([^<]+)</image:loc>", block)
+                pics = [p for p in pics if f"{m['ref']}-{m['color']}-" in p] or pics
+                pics.sort(key=lambda u: (not u.endswith("-002"), not u.endswith("-001"), u))
+                out[m["ref"]] = pics
+        log.info("mango: pictures for %d products", len(out))
+        return out
