@@ -42,27 +42,26 @@ jobs:
           xcrun simctl list devices | grep "$UDID"
       - name: Take screenshots
         run: |
-          flutter build ios --simulator --debug \
-            --dart-define=SCREENSHOTS=true --dart-define=API_URL="https://kursim-api-production.up.railway.app"
-          APP=build/ios/iphonesimulator/Runner.app
           BID=com.besnikbegunca.kursim
+          APP=build/ios/iphonesimulator/Runner.app
           mkdir -p screenshots
-          xcrun simctl install "$SIM_UDID" "$APP"
-          xcrun simctl launch "$SIM_UDID" $BID; sleep 8; xcrun simctl terminate "$SIM_UDID" $BID || true
-          shoot () { # name, scene, onboarded, seconds
-            SIMCTL_CHILD_KURSIM_SHOT="$2" SIMCTL_CHILD_KURSIM_ONBOARDED="$3" xcrun simctl launch "$SIM_UDID" $BID
-            sleep "$4"
-            xcrun simctl io "$SIM_UDID" screenshot "screenshots/$1.png"
+          shoot () { # name, scene, seconds
+            flutter build ios --simulator --debug --dart-define=SCREENSHOTS=true --dart-define=SHOT="$2" \
+              --dart-define=API_URL="https://kursim-api-production.up.railway.app"
             xcrun simctl terminate "$SIM_UDID" $BID || true
-            sleep 2
+            xcrun simctl install "$SIM_UDID" "$APP"
+            (xcrun simctl launch --console-pty "$SIM_UDID" $BID > "screenshots/$1.log" 2>&1 &)
+            sleep "$3"
+            grep -a "KURSIM\|flutter\|rror" "screenshots/$1.log" | head -20 || true
+            xcrun simctl io "$SIM_UDID" screenshot "screenshots/$1.png"
           }
-          shoot 01_kreu home true 25
-          shoot 02_produkti product true 30
-          shoot 03_krahaso compare true 30
-          shoot 04_monitoro watch true 30
-          shoot 05_prezantimi home false 12
+          shoot 01_kreu home 30
+          shoot 02_produkti product 35
+          shoot 03_krahaso compare 35
+          shoot 04_monitoro watch 35
+          shoot 05_prezantimi onboarding 15
+          xcrun simctl terminate "$SIM_UDID" $BID || true
           ls -la screenshots
-          sips -g pixelWidth -g pixelHeight screenshots/*.png
       - uses: actions/upload-artifact@v4
         with:
           name: app-store-screenshots
