@@ -3,13 +3,17 @@ name: iOS screenshots (App Store)
 # Actions → "iOS screenshots (App Store)" → Run workflow. Download "app-store-screenshots" from the run.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner label (macos-15-intel or macos-latest)
+        default: macos-15-intel
 
 permissions:
   contents: write
 
 jobs:
   screenshots:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 45
     defaults:
       run:
