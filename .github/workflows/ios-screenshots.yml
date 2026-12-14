@@ -4,6 +4,9 @@ name: iOS screenshots (App Store)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   screenshots:
     runs-on: macos-latest
@@ -62,3 +65,18 @@ jobs:
         with:
           name: app-store-screenshots
           path: app/screenshots/*.png
+      - name: Upload to App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+          ASC_APP_ID: "6846163733"
+        run: |
+          python3 -m pip install --quiet --break-system-packages pyjwt cryptography requests pillow || python3 -m pip install --quiet pyjwt cryptography requests pillow
+          python3 tool/upload_screenshots.py
+      - name: Save a preview copy on branch store-screenshots
+        run: |
+          mkdir -p /tmp/prev && for f in screenshots/*.png; do sips -Z 900 -s format jpeg "$f" --out "/tmp/prev/$(basename "${f%.png}").jpg" >/dev/null; done
+          cd /tmp/prev && git init -q && git checkout -q -b store-screenshots && git add . \
+            && git -c user.name=ci -c user.email=ci@kursim commit -qm "Store screenshots preview" \
+            && git push -f -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" store-screenshots
