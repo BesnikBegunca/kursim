@@ -15,7 +15,8 @@ class Push {
   bool _listening = false;
 
   /// --dart-define=SCREENSHOTS=true turns push off (no permission dialog in App Store screenshots).
-  static const bool _screenshots = bool.fromEnvironment('SCREENSHOTS');
+  static const bool screenshots = bool.fromEnvironment('SCREENSHOTS');
+  static const bool _screenshots = screenshots;
 
   bool get supported => Platform.isIOS && !_screenshots;
 

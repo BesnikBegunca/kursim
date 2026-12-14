@@ -12,11 +12,15 @@ class Prefs extends ChangeNotifier {
   List<String> favoriteStores = [];
   String? mySize;
 
+  /// Screenshot scene (only read by SCREENSHOTS builds).
+  String? shot;
+
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     onboarded = _p.getBool('onboarded') ?? false;
     favoriteStores = _p.getStringList('favorite_stores') ?? [];
     mySize = _p.getString('my_size');
+    shot = _p.getString('shot');
   }
 
   Future<void> setOnboarded() async {

@@ -7,7 +7,7 @@ on:
 jobs:
   screenshots:
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: app
@@ -35,10 +35,27 @@ jobs:
           xcrun simctl list devices | grep "$UDID"
       - name: Take screenshots
         run: |
-          flutter drive -d "$SIM_UDID" \
-            --driver=test_driver/integration_test.dart \
-            --target=integration_test/screenshots_test.dart \
-            --dart-define=SCREENSHOTS=true --dart-define=API_URL="${{ vars.API_URL }}"
+          flutter build ios --simulator --debug \
+            --dart-define=SCREENSHOTS=true --dart-define=API_URL="https://kursim-api-production.up.railway.app"
+          APP=build/ios/iphonesimulator/Runner.app
+          BID=com.besnikbegunca.kursim
+          mkdir -p screenshots
+          xcrun simctl install "$SIM_UDID" "$APP"
+          xcrun simctl launch "$SIM_UDID" $BID; sleep 8; xcrun simctl terminate "$SIM_UDID" $BID || true
+          shoot () { # name, scene, onboarded, seconds
+            xcrun simctl spawn "$SIM_UDID" defaults write $BID flutter.shot -string "$2"
+            xcrun simctl spawn "$SIM_UDID" defaults write $BID flutter.onboarded -bool "$3"
+            xcrun simctl launch "$SIM_UDID" $BID
+            sleep "$4"
+            xcrun simctl io "$SIM_UDID" screenshot "screenshots/$1.png"
+            xcrun simctl terminate "$SIM_UDID" $BID || true
+            sleep 2
+          }
+          shoot 01_kreu home true 25
+          shoot 02_produkti product true 30
+          shoot 03_krahaso compare true 30
+          shoot 04_monitoro watch true 30
+          shoot 05_prezantimi home false 12
           ls -la screenshots
           sips -g pixelWidth -g pixelHeight screenshots/*.png
       - uses: actions/upload-artifact@v4

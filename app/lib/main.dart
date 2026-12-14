@@ -89,6 +89,31 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     });
     // Until push notifications are set up, check for new alerts while the app is open.
     _poll = Timer.periodic(const Duration(minutes: 5), (_) => _checkAlerts());
+    if (Push.screenshots) WidgetsBinding.instance.addPostFrameCallback((_) => _screenshotScene());
+  }
+
+  /// App Store screenshot builds (--dart-define=SCREENSHOTS=true) open the scene named by the
+  /// "shot" preference, set from the CI script with `simctl spawn ... defaults write`.
+  Future<void> _screenshotScene() async {
+    final shot = Prefs.instance.shot;
+    if (shot == null || shot == 'home') return;
+    try {
+      final list = await Api.instance.products(deal: 'real');
+      final p = list.firstWhere((p) => p.imageUrl != null && p.imageUrl!.isNotEmpty, orElse: () => list.first);
+      if (!mounted) return;
+      if (shot == 'product') {
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductScreen(productId: p.id)));
+      } else if (shot == 'compare') {
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => CompareScreen(productId: p.id)));
+      } else if (shot == 'watch') {
+        for (final x in list.take(3)) {
+          try {
+            await Api.instance.watch(x.id);
+          } catch (_) {}
+        }
+        if (mounted) setState(() { _tab = 2; _watchRefresh++; });
+      }
+    } catch (_) {}
   }
 
   @override
