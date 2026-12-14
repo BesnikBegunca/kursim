@@ -21,7 +21,7 @@ class _Page {
 
 const _pages = [
   _Page(Icons.storefront_outlined, K.blueSoft, K.blue, 'Të gjitha dyqanet në një vend',
-      'Zara, Bershka, Pull&Bear, Stradivarius, Mango, LC Waikiki, Reserved dhe Massimo Dutti — zbritjet e tyre, të mbledhura çdo ditë.'),
+      'Zara, Bershka, Pull&Bear, Stradivarius, Mango, Massimo Dutti, Oysho dhe Zara Home — zbritjet e tyre, të mbledhura disa herë në ditë.'),
   _Page(Icons.verified_outlined, K.greenSoft, K.green, 'Zbritje reale apo e rreme?',
       'Ruajmë historikun e çmimit. Nëse çmimi u ngrit para "zbritjes", të paralajmërojmë.'),
   _Page(Icons.compare_arrows, K.orangeSoft, K.orange, 'I njëjti produkt, më lirë',

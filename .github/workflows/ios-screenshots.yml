@@ -50,9 +50,7 @@ jobs:
           xcrun simctl install "$SIM_UDID" "$APP"
           xcrun simctl launch "$SIM_UDID" $BID; sleep 8; xcrun simctl terminate "$SIM_UDID" $BID || true
           shoot () { # name, scene, onboarded, seconds
-            xcrun simctl spawn "$SIM_UDID" defaults write $BID flutter.shot -string "$2"
-            xcrun simctl spawn "$SIM_UDID" defaults write $BID flutter.onboarded -bool "$3"
-            xcrun simctl launch "$SIM_UDID" $BID
+            SIMCTL_CHILD_KURSIM_SHOT="$2" SIMCTL_CHILD_KURSIM_ONBOARDED="$3" xcrun simctl launch "$SIM_UDID" $BID
             sleep "$4"
             xcrun simctl io "$SIM_UDID" screenshot "screenshots/$1.png"
             xcrun simctl terminate "$SIM_UDID" $BID || true

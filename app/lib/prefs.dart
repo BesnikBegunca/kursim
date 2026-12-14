@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,6 +23,12 @@ class Prefs extends ChangeNotifier {
     favoriteStores = _p.getStringList('favorite_stores') ?? [];
     mySize = _p.getString('my_size');
     shot = _p.getString('shot');
+    // Screenshot builds: the CI script passes the scene with SIMCTL_CHILD_KURSIM_SHOT.
+    if (const bool.fromEnvironment('SCREENSHOTS')) {
+      final env = Platform.environment;
+      shot = env['KURSIM_SHOT'] ?? shot;
+      if (env['KURSIM_ONBOARDED'] != null) onboarded = env['KURSIM_ONBOARDED'] == 'true';
+    }
   }
 
   Future<void> setOnboarded() async {

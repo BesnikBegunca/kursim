@@ -98,7 +98,11 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     final shot = Prefs.instance.shot;
     if (shot == null || shot == 'home') return;
     try {
-      final list = await Api.instance.products(deal: 'real');
+      try {
+        await Api.instance.registerDevice();
+      } catch (_) {}
+      var list = await Api.instance.products(deal: 'real');
+      if (list.isEmpty) list = await Api.instance.products();
       final p = list.firstWhere((p) => p.imageUrl != null && p.imageUrl!.isNotEmpty, orElse: () => list.first);
       if (!mounted) return;
       if (shot == 'product') {
