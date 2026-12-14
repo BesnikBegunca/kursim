@@ -55,9 +55,9 @@ jobs:
             grep -a "KURSIM\|flutter\|rror" "screenshots/$1.log" | head -20 || true
             xcrun simctl io "$SIM_UDID" screenshot "screenshots/$1.png"
           }
-          shoot 01_kreu home 30
-          shoot 02_produkti product 35
-          shoot 03_krahaso compare 35
+          shoot 01_kreu home 45
+          shoot 02_produkti product 55
+          shoot 03_krahaso compare 45
           shoot 04_monitoro watch 35
           shoot 05_prezantimi onboarding 15
           xcrun simctl terminate "$SIM_UDID" $BID || true
